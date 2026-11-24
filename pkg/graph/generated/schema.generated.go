@@ -381,6 +381,7 @@ type QueryResolver interface {
 	ModelSet(ctx context.Context, id common.EntityID[configuration.ModelSet]) (*configuration.ModelSet, error)
 	Traces(ctx context.Context, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string, filter *model.TraceFilter) (*model.TraceConnection, error)
 	Trace(ctx context.Context, id *common.EntityID[trace1.Trace], conversationID *string) (*trace1.Trace, error)
+	TraceRequest(ctx context.Context, traceID *common.EntityID[trace1.Trace], index *int, requestID *common.EntityID[trace1.TraceRequest], conversationRequestID *string) (*model.TraceRequest, error)
 	InstalledParticles(ctx context.Context, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) (*model.InstalledParticleConnection, error)
 	InstalledParticle(ctx context.Context, id common.EntityID[configuration.InstalledParticle]) (*configuration.InstalledParticle, error)
 	Routes(ctx context.Context, meshID *common.EntityID[configuration.Mesh], first int, after *string, orderBy model.RouteOrderBy, order model.Order, query *string) (*model.RoutesConnection, error)
@@ -451,7 +452,8 @@ type SkillFileResolver interface {
 }
 type TraceResolver interface {
 	MeshSnapshot(ctx context.Context, obj *trace1.Trace) (*trace.MeshSnapshot, error)
-	Requests(ctx context.Context, obj *trace1.Trace) ([]*model.TraceRequest, error)
+	RequestSummaries(ctx context.Context, obj *trace1.Trace, first int, after *string) (*model.TraceRequestSummaryConnection, error)
+	CostTotal(ctx context.Context, obj *trace1.Trace) (*float64, error)
 	Resources(ctx context.Context, obj *trace1.Trace) ([]*conversation.ConversationResource, error)
 }
 type TraceHopResolver interface {
@@ -481,6 +483,8 @@ type TraceModelResolver interface {
 }
 type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *model.TraceRequest) (string, error)
+
+	DurationMs(ctx context.Context, obj *model.TraceRequest) (*float64, error)
 }
 type WebhookDestinationResolver interface {
 	Mesh(ctx context.Context, obj *configuration.WebhookDestination) (*configuration.Mesh, error)
@@ -4855,6 +4859,44 @@ func (ec *executionContext) field_Query_testMcpConnection_args(ctx context.Conte
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_traceRequest_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "traceID",
+		func(ctx context.Context, v any) (*common.EntityID[trace1.Trace], error) {
+			return ec.unmarshalOTraceID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["traceID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "index",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["index"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "requestID",
+		func(ctx context.Context, v any) (*common.EntityID[trace1.TraceRequest], error) {
+			return ec.unmarshalOTraceRequestID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["requestID"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "conversationRequestID",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["conversationRequestID"] = arg3
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_trace_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5214,6 +5256,28 @@ func (ec *executionContext) field_Query_workspaces_args(ctx context.Context, raw
 		return nil, err
 	}
 	args["query"] = arg4
+	return args, nil
+}
+
+func (ec *executionContext) field_Trace_requestSummaries_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
 	return args, nil
 }
 
@@ -31483,6 +31547,50 @@ func (ec *executionContext) fieldContext_Query_trace(ctx context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_traceRequest(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_traceRequest(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().TraceRequest(ctx, fc.Args["traceID"].(*common.EntityID[trace1.Trace]), fc.Args["index"].(*int), fc.Args["requestID"].(*common.EntityID[trace1.TraceRequest]), fc.Args["conversationRequestID"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TraceRequest) graphql.Marshaler {
+			return ec.marshalOTraceRequest2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequest(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_traceRequest(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TraceRequest(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_traceRequest_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_installedParticles(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -35269,36 +35377,71 @@ func (ec *executionContext) fieldContext_Trace_meshSnapshot(_ context.Context, f
 	return fc, nil
 }
 
-func (ec *executionContext) _Trace_requests(ctx context.Context, field graphql.CollectedField, obj *trace1.Trace) (ret graphql.Marshaler) {
+func (ec *executionContext) _Trace_requestSummaries(ctx context.Context, field graphql.CollectedField, obj *trace1.Trace) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Trace_requests(ctx, field)
+			return ec.fieldContext_Trace_requestSummaries(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Trace().Requests(ctx, obj)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Trace().RequestSummaries(ctx, obj, fc.Args["first"].(int), fc.Args["after"].(*string))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.TraceRequest) graphql.Marshaler {
-			return ec.marshalNTraceRequest2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TraceRequestSummaryConnection) graphql.Marshaler {
+			return ec.marshalNTraceRequestSummaryConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummaryConnection(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Trace_requests(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Trace_requestSummaries(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Trace",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_TraceRequest(ctx, field)
+			return ec.childFields_TraceRequestSummaryConnection(ctx, field)
 		},
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Trace_requestSummaries_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Trace_costTotal(ctx context.Context, field graphql.CollectedField, obj *trace1.Trace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Trace_costTotal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Trace().CostTotal(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Trace_costTotal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Trace", field, true, true, errors.New("field of type Float does not have child fields"))
 }
 
 func (ec *executionContext) _Trace_resources(ctx context.Context, field graphql.CollectedField, obj *trace1.Trace) (ret graphql.Marshaler) {
@@ -36701,6 +36844,29 @@ func (ec *executionContext) fieldContext_TraceRequest_statusData(_ context.Conte
 	return graphql.NewScalarFieldContext("TraceRequest", field, false, false, errors.New("field of type SerializableValue does not have child fields"))
 }
 
+func (ec *executionContext) _TraceRequest_durationMs(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequest) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequest_durationMs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.TraceRequest().DurationMs(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequest_durationMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequest", field, true, true, errors.New("field of type Float does not have child fields"))
+}
+
 func (ec *executionContext) _TraceRequest_hops(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequest) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -36731,6 +36897,309 @@ func (ec *executionContext) fieldContext_TraceRequest_hops(_ context.Context, fi
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _TraceRequestSummary_id(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[trace1.TraceRequest]) graphql.Marshaler {
+			return ec.marshalNTraceRequestID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type TraceRequestID does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummary_conversationRequestID(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_conversationRequestID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ConversationRequestID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_conversationRequestID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummary_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type Time does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummary_status(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.RequestStatus) graphql.Marshaler {
+			return ec.marshalORequestStatus2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐRequestStatus(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type RequestStatus does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummary_statusData(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_statusData(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StatusData, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v serializable.Value) graphql.Marshaler {
+			return ec.marshalOSerializableValue2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋserializableᚐValue(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_statusData(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type SerializableValue does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummary_index(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_index(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Index, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_index(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummary_durationMs(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_durationMs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DurationMs, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_durationMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummaryConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummaryConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummaryConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummaryConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummaryConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummaryConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummaryConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummaryConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummaryConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TraceRequestSummaryConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TraceRequestSummaryConnection_edges(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummaryConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummaryConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.TraceRequestSummaryEdge) graphql.Marshaler {
+			return ec.marshalNTraceRequestSummaryEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummaryEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummaryConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TraceRequestSummaryConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TraceRequestSummaryEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TraceRequestSummaryEdge_node(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummaryEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummaryEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TraceRequestSummary) graphql.Marshaler {
+			return ec.marshalNTraceRequestSummary2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummary(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummaryEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TraceRequestSummaryEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TraceRequestSummary(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TraceRequestSummaryEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummaryEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummaryEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummaryEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummaryEdge", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _TraceUserSystemInstructions_sectionName(ctx context.Context, field graphql.CollectedField, obj *model.TraceUserSystemInstructions) (ret graphql.Marshaler) {
@@ -59386,6 +59855,25 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "traceRequest":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_traceRequest(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "installedParticles":
 			field := field
 
@@ -61475,7 +61963,7 @@ func (ec *executionContext) _Trace(ctx context.Context, sel ast.SelectionSet, ob
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "requests":
+		case "requestSummaries":
 			field := field
 
 			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
@@ -61484,10 +61972,43 @@ func (ec *executionContext) _Trace(ctx context.Context, sel ast.SelectionSet, ob
 						ec.Error(ctx, ec.Recover(ctx, r))
 					}
 				}()
-				res = ec._Trace_requests(ctx, field, obj)
+				res = ec._Trace_requestSummaries(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "costTotal":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Trace_costTotal(ctx, field, obj)
 				return res
 			}
 
@@ -62455,10 +62976,196 @@ func (ec *executionContext) _TraceRequest(ctx context.Context, sel ast.Selection
 			out.Values[i] = ec._TraceRequest_status(ctx, field, obj)
 		case "statusData":
 			out.Values[i] = ec._TraceRequest_statusData(ctx, field, obj)
+		case "durationMs":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._TraceRequest_durationMs(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "hops":
 			out.Values[i] = ec._TraceRequest_hops(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var traceRequestSummaryImplementors = []string{"TraceRequestSummary"}
+
+func (ec *executionContext) _TraceRequestSummary(ctx context.Context, sel ast.SelectionSet, obj *model.TraceRequestSummary) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, traceRequestSummaryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TraceRequestSummary")
+		case "id":
+			out.Values[i] = ec._TraceRequestSummary_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "conversationRequestID":
+			out.Values[i] = ec._TraceRequestSummary_conversationRequestID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._TraceRequestSummary_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._TraceRequestSummary_status(ctx, field, obj)
+		case "statusData":
+			out.Values[i] = ec._TraceRequestSummary_statusData(ctx, field, obj)
+		case "index":
+			out.Values[i] = ec._TraceRequestSummary_index(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "durationMs":
+			out.Values[i] = ec._TraceRequestSummary_durationMs(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var traceRequestSummaryConnectionImplementors = []string{"TraceRequestSummaryConnection"}
+
+func (ec *executionContext) _TraceRequestSummaryConnection(ctx context.Context, sel ast.SelectionSet, obj *model.TraceRequestSummaryConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, traceRequestSummaryConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TraceRequestSummaryConnection")
+		case "totalCount":
+			out.Values[i] = ec._TraceRequestSummaryConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._TraceRequestSummaryConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edges":
+			out.Values[i] = ec._TraceRequestSummaryConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferred), math.MaxInt32)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var traceRequestSummaryEdgeImplementors = []string{"TraceRequestSummaryEdge"}
+
+func (ec *executionContext) _TraceRequestSummaryEdge(ctx context.Context, sel ast.SelectionSet, obj *model.TraceRequestSummaryEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, traceRequestSummaryEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TraceRequestSummaryEdge")
+		case "node":
+			out.Values[i] = ec._TraceRequestSummaryEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cursor":
+			out.Values[i] = ec._TraceRequestSummaryEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -69447,11 +70154,45 @@ func (ec *executionContext) marshalNTraceOrderBy2githubᚗcomᚋpartiteᚑaiᚋm
 	return v
 }
 
-func (ec *executionContext) marshalNTraceRequest2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TraceRequest) graphql.Marshaler {
+func (ec *executionContext) unmarshalNTraceRequestID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[trace1.TraceRequest], error) {
+	var res common.EntityID[trace1.TraceRequest]
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNTraceRequestID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[trace1.TraceRequest]) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNTraceRequestSummary2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummary(ctx context.Context, sel ast.SelectionSet, v *model.TraceRequestSummary) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TraceRequestSummary(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTraceRequestSummaryConnection2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummaryConnection(ctx context.Context, sel ast.SelectionSet, v model.TraceRequestSummaryConnection) graphql.Marshaler {
+	return ec._TraceRequestSummaryConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNTraceRequestSummaryConnection2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummaryConnection(ctx context.Context, sel ast.SelectionSet, v *model.TraceRequestSummaryConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TraceRequestSummaryConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTraceRequestSummaryEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummaryEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TraceRequestSummaryEdge) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
 		fc.Result = &v[i]
-		return ec.marshalNTraceRequest2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequest(ctx, sel, v[i])
+		return ec.marshalNTraceRequestSummaryEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummaryEdge(ctx, sel, v[i])
 	})
 
 	for _, e := range ret {
@@ -69463,24 +70204,14 @@ func (ec *executionContext) marshalNTraceRequest2ᚕᚖgithubᚗcomᚋpartiteᚑ
 	return ret
 }
 
-func (ec *executionContext) marshalNTraceRequest2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequest(ctx context.Context, sel ast.SelectionSet, v *model.TraceRequest) graphql.Marshaler {
+func (ec *executionContext) marshalNTraceRequestSummaryEdge2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequestSummaryEdge(ctx context.Context, sel ast.SelectionSet, v *model.TraceRequestSummaryEdge) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
 		}
 		return graphql.Null
 	}
-	return ec._TraceRequest(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalNTraceRequestID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[trace1.TraceRequest], error) {
-	var res common.EntityID[trace1.TraceRequest]
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNTraceRequestID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[trace1.TraceRequest]) graphql.Marshaler {
-	return v
+	return ec._TraceRequestSummaryEdge(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNTraceRole2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRole(ctx context.Context, v any) (model.TraceRole, error) {
@@ -72419,6 +73150,29 @@ func (ec *executionContext) marshalOTraceModel2ᚖgithubᚗcomᚋpartiteᚑaiᚋ
 		return graphql.Null
 	}
 	return ec._TraceModel(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOTraceRequest2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceRequest(ctx context.Context, sel ast.SelectionSet, v *model.TraceRequest) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TraceRequest(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOTraceRequestID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[trace1.TraceRequest], error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(common.EntityID[trace1.TraceRequest])
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOTraceRequestID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[trace1.TraceRequest]) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) marshalOTraceUserSystemInstructions2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐTraceUserSystemInstructionsᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TraceUserSystemInstructions) graphql.Marshaler {

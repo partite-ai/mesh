@@ -16,6 +16,9 @@ UPDATE conversation_request SET status = :status WHERE id = :request_id;
 -- name: FindConversationRequestsByConversationID
 SELECT * FROM conversation_request WHERE conversation_id = :conversation_id ORDER BY id ASC;
 
+-- name: findConversationRequestsByIDs
+SELECT * FROM conversation_request WHERE conversation_id = :conversation_id AND id IN (:request_ids!) ORDER BY id ASC;
+
 -- name: findRequestsOfConversationsWithStatus
 -- The requests with :status of the conversations with these IDs.
 SELECT id, conversation_id FROM conversation_request

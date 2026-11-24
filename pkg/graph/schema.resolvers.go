@@ -5531,6 +5531,11 @@ func (r *queryResolver) Trace(ctx context.Context, id *common.EntityID[trace.Tra
 	return nil, fmt.Errorf("either id or conversationID must be provided")
 }
 
+// TraceRequest is the resolver for the traceRequest field.
+func (r *queryResolver) TraceRequest(ctx context.Context, traceID *common.EntityID[trace.Trace], index *int, requestID *common.EntityID[trace.TraceRequest], conversationRequestID *string) (*model.TraceRequest, error) {
+	return r.findTraceRequest(ctx, traceID, index, requestID, conversationRequestID)
+}
+
 // InstalledParticles is the resolver for the installedParticles field.
 func (r *queryResolver) InstalledParticles(ctx context.Context, first int, after *string, orderBy model.InstalledParticleOrderBy, order model.Order, query *string) (*model.InstalledParticleConnection, error) {
 	var queryOpt optional.Optional[string]
@@ -6591,13 +6596,14 @@ func (r *traceResolver) MeshSnapshot(ctx context.Context, obj *trace.Trace) (*tr
 	return &rv, nil
 }
 
-// Requests is the resolver for the requests field.
-func (r *traceResolver) Requests(ctx context.Context, obj *trace.Trace) ([]*model.TraceRequest, error) {
-	requests, err := r.traceRequests(ctx, obj)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get trace requests: %w", err)
-	}
-	return requests, nil
+// RequestSummaries is the resolver for the requestSummaries field.
+func (r *traceResolver) RequestSummaries(ctx context.Context, obj *trace.Trace, first int, after *string) (*model.TraceRequestSummaryConnection, error) {
+	return r.requestSummaryPage(ctx, obj, first, after)
+}
+
+// CostTotal is the resolver for the costTotal field.
+func (r *traceResolver) CostTotal(ctx context.Context, obj *trace.Trace) (*float64, error) {
+	return r.traceCostTotal(ctx, obj.ID)
 }
 
 // Resources is the resolver for the resources field.
@@ -6912,6 +6918,12 @@ func (r *traceModelResolver) Usage(ctx context.Context, obj *trace.TraceModel) (
 // ConversationRequestID is the resolver for the conversationRequestID field.
 func (r *traceRequestResolver) ConversationRequestID(ctx context.Context, obj *model.TraceRequest) (string, error) {
 	return string(obj.ConversationRequestID), nil
+}
+
+// DurationMs is the resolver for the durationMs field.
+func (r *traceRequestResolver) DurationMs(ctx context.Context, obj *model.TraceRequest) (*float64, error) {
+	durations, err := r.traceRequestDurations(ctx, obj.TraceID, []*trace.TraceRequest{obj.TraceRequest})
+	return durations[obj.ID], err
 }
 
 // Mesh is the resolver for the mesh field.

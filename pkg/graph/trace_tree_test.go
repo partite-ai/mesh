@@ -15,10 +15,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/serializable"
 )
 
-// A trace is read whole, with every level the query asks for: each request with
-// its status and hops, each hop with its messages, and each agent message with
-// its model trace.
-func TestATraceIsReadWhole(t *testing.T) {
+// A selected request is read with the levels the query asks for.
+func TestTraceRequestDetails(t *testing.T) {
 	ctx := context.Background()
 	txDB := setupTraceDB(t)
 	r := &Resolver{
@@ -78,7 +76,7 @@ func TestATraceIsReadWhole(t *testing.T) {
 		}
 		modelTrace, err := r.modelTraceQueries.CreateTraceModel(ctx, &trace.TraceModelCreateParams{
 			TraceMessageID: agent.ID, ProviderType: 1, TimeStart: time.Now(), TimeEnd: time.Now(), ModelName: optional.Of("model"),
-			CreatedAt: time.Now(),
+			CreatedAt: time.Now(), CostTotal: optional.Of(0.25),
 		})
 		if err != nil {
 			return struct{}{}, err
@@ -95,36 +93,121 @@ func TestATraceIsReadWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var resp struct {
-		Trace struct {
-			Requests []struct {
+	type requestDetails struct {
+		ID         string
+		Status     *string
+		StatusData any
+		Hops       []struct {
+			ID       string
+			Messages []struct {
 				ID         string
-				Status     *string
-				StatusData any
-				Hops       []struct {
-					ID       string
-					Messages []struct {
+				Role       string
+				ModelTrace *struct {
+					ID        string
+					ModelName string
+				}
+			}
+		}
+	}
+	var resp struct {
+		First  requestDetails
+		Second requestDetails
+	}
+	graphQLClient(r).MustPost(`query($first: TraceRequestID!, $second: TraceRequestID!) {
+		first: traceRequest(requestID: $first) {
+				id status statusData
+				hops { id messages { id role modelTrace { id modelName } } }
+		}
+		second: traceRequest(requestID: $second) {
+			id status statusData
+			hops { id messages { id role modelTrace { id modelName } } }
+		}
+	}`, &resp, client.Var("first", want.first), client.Var("second", want.second))
+
+	var summary struct {
+		Trace struct {
+			CostTotal        *float64
+			RequestSummaries struct {
+				TotalCount int
+				Edges      []struct {
+					Node struct {
 						ID         string
-						Role       string
-						ModelTrace *struct {
-							ID        string
-							ModelName string
-						}
+						Index      int
+						DurationMs *float64
 					}
+					Cursor string
+				}
+				PageInfo struct {
+					HasNextPage bool
+					EndCursor   *string
 				}
 			}
 		}
 	}
 	graphQLClient(r).MustPost(`query($id: TraceID!) {
-		trace(id: $id) {
-			requests {
-				id status statusData
-				hops { id messages { id role modelTrace { id modelName } } }
+		trace(id: $id) { costTotal requestSummaries(first: 1) { totalCount edges { node { id index durationMs } cursor } pageInfo { hasNextPage endCursor } } }
+	}`, &summary, client.Var("id", want.trace))
+	page := summary.Trace.RequestSummaries
+	if page.TotalCount != 2 || len(page.Edges) != 1 || page.Edges[0].Node.ID != want.first || page.Edges[0].Node.Index != 0 || !page.PageInfo.HasNextPage || page.Edges[0].Node.DurationMs == nil {
+		t.Fatalf("unexpected request summary page: %+v", page)
+	}
+	if summary.Trace.CostTotal == nil || *summary.Trace.CostTotal != 0.25 {
+		t.Fatalf("unexpected cost: %v", summary.Trace.CostTotal)
+	}
+	var secondPage struct {
+		Trace struct {
+			RequestSummaries struct {
+				Edges []struct {
+					Node struct {
+						ID    string
+						Index int
+					}
+				}
+				PageInfo struct {
+					HasPreviousPage bool
+					HasNextPage     bool
+				}
 			}
 		}
-	}`, &resp, client.Var("id", want.trace))
+	}
+	graphQLClient(r).MustPost(`query($id: TraceID!, $after: String) { trace(id: $id) { requestSummaries(first: 1, after: $after) { edges { node { id index } } pageInfo { hasPreviousPage hasNextPage } } } }`, &secondPage, client.Var("id", want.trace), client.Var("after", page.Edges[0].Cursor))
+	if got := secondPage.Trace.RequestSummaries; len(got.Edges) != 1 || got.Edges[0].Node.ID != want.second || got.Edges[0].Node.Index != 1 || !got.PageInfo.HasPreviousPage || got.PageInfo.HasNextPage {
+		t.Fatalf("unexpected second page: %+v", got)
+	}
+	var single struct {
+		TraceRequest *struct {
+			ID   string
+			Hops []struct{ ID string }
+		}
+	}
+	graphQLClient(r).MustPost(`query($id: TraceRequestID!) { traceRequest(requestID: $id) { id hops { id } } }`, &single, client.Var("id", want.first))
+	if single.TraceRequest == nil || single.TraceRequest.ID != want.first || len(single.TraceRequest.Hops) != 2 {
+		t.Fatalf("unexpected individual request: %+v", single.TraceRequest)
+	}
+	var byConversation struct{ TraceRequest *struct{ ID string } }
+	graphQLClient(r).MustPost(`query($trace: TraceID!, $id: String!) { traceRequest(traceID: $trace, conversationRequestID: $id) { id } }`, &byConversation, client.Var("trace", want.trace), client.Var("id", "crq_second"))
+	if byConversation.TraceRequest == nil || byConversation.TraceRequest.ID != want.second {
+		t.Fatalf("unexpected conversation request lookup: %+v", byConversation)
+	}
+	var byIndex struct{ TraceRequest *struct{ ID string } }
+	graphQLClient(r).MustPost(`query($trace: TraceID!) { traceRequest(traceID: $trace, index: 1) { id } }`, &byIndex, client.Var("trace", want.trace))
+	if byIndex.TraceRequest == nil || byIndex.TraceRequest.ID != want.second {
+		t.Fatalf("unexpected index lookup: %+v", byIndex)
+	}
+	for _, query := range []string{
+		`{ trace(id: "` + want.trace + `") { requests { id } } }`,
+		`{ traceRequest(index: 0) { id } }`,
+		`{ traceRequest { id } }`,
+		`{ trace(id: "` + want.trace + `") { requestSummaries(first: 51) { totalCount } } }`,
+		`{ trace(id: "` + want.trace + `") { requestSummaries(first: 0) { totalCount } } }`,
+	} {
+		var invalid any
+		if err := graphQLClient(r).Post(query, &invalid); err == nil {
+			t.Errorf("invalid query was accepted: %s", query)
+		}
+	}
 
-	requests := resp.Trace.Requests
+	requests := []requestDetails{resp.First, resp.Second}
 	if len(requests) != 2 || requests[0].ID != want.first || requests[1].ID != want.second {
 		t.Fatalf("requests = %+v, want the two requests in order", requests)
 	}

@@ -37,3 +37,9 @@ JOIN trace_hop h ON h.id = m.hop_id
 JOIN trace_request r ON r.id = h.trace_request_id
 WHERE r.trace_id = :trace_id
 ORDER BY m.id ASC;
+
+-- name: FindByTraceRequestID
+SELECT m.* FROM trace_message m
+JOIN trace_hop h ON h.id = m.hop_id
+WHERE h.trace_request_id = :trace_request_id
+ORDER BY m.id ASC;

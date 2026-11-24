@@ -13,6 +13,7 @@ import (
 	"github.com/partite-ai/modelg"
 	"github.com/partite-ai/optional"
 	"strings"
+	"time"
 )
 
 // sometimes required, sometimes not, avoid a compile error
@@ -38,6 +39,111 @@ func (q *generatedTraceRequestQueries) getDb() modelg.DB {
 }
 
 var _ traceRequestQueries = (*generatedTraceRequestQueries)(nil)
+
+func (q *generatedTraceRequestQueries) CountRequests(ctx context.Context, traceID TraceID) (int, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT COUNT(*) FROM trace_request WHERE trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				&result__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
+
+}
+
+func (q *generatedTraceRequestQueries) CountRequestsBefore(ctx context.Context, traceID TraceID, requestID TraceRequestID) (int, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT COUNT(*) FROM trace_request WHERE trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	sqlText__ += "AND id < "
+	sqlText__ += vars__.CreatePlaceholder("request_id", converters.EntityIDValuer(requestID))
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ int
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return result__, err__
+		}
+
+		if targets__ == nil {
+
+			targets__ = []any{
+
+				&result__,
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return result__, err
+		}
+		return result__, nil
+	}
+
+	return result__, sql.ErrNoRows
+
+}
 
 func (q *generatedTraceRequestQueries) CreateTraceRequest(ctx context.Context, params *TraceRequestCreateParams) (*TraceRequest, error) {
 	var sqlText__ string
@@ -394,6 +500,427 @@ func (q *generatedTraceRequestQueries) FindByTraceID(ctx context.Context, traceI
 	sqlText__ += " "
 	sqlText__ += "order by "
 	sqlText__ += "id ASC; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*TraceRequest
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ TraceRequest
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__5 := converters.OptionalScanner(&result__.Status, func(dst__ *TraceRequestStatus) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__6 := converters.SerializableValueScanner(&result__.StatusData)
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "trace_id":
+				targets__[i__] = cvt__1
+
+			case "ordinal":
+				targets__[i__] = &result__.Ordinal
+
+			case "conversation_request_id":
+				targets__[i__] = &result__.ConversationRequestID
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			case "status":
+				targets__[i__] = cvt__5
+
+			case "status_data":
+				targets__[i__] = cvt__6
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
+func (q *generatedTraceRequestQueries) FindRequestByIndex(ctx context.Context, traceID TraceID, requestIndex int) (*TraceRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * FROM trace_request WHERE trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	sqlText__ += "ORDER BY id ASC LIMIT 1 OFFSET "
+	sqlText__ += vars__.CreatePlaceholder("request_index", requestIndex)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ TraceRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.OptionalScanner(&result__.Status, func(dst__ *TraceRequestStatus) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__6 := converters.SerializableValueScanner(&result__.StatusData)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "trace_id":
+					targets__[i__] = cvt__1
+
+				case "ordinal":
+					targets__[i__] = &result__.Ordinal
+
+				case "conversation_request_id":
+					targets__[i__] = &result__.ConversationRequestID
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "status":
+					targets__[i__] = cvt__5
+
+				case "status_data":
+					targets__[i__] = cvt__6
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedTraceRequestQueries) FindRequestByScopedConversationID(ctx context.Context, traceID TraceID, conversationRequestID conversation.RequestID) (*TraceRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * FROM trace_request WHERE trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	sqlText__ += "AND conversation_request_id = "
+	sqlText__ += vars__.CreatePlaceholder("conversation_request_id", conversationRequestID)
+	sqlText__ += " "
+	sqlText__ += "; "
+
+	var result__ TraceRequest
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__5 := converters.OptionalScanner(&result__.Status, func(dst__ *TraceRequestStatus) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__6 := converters.SerializableValueScanner(&result__.StatusData)
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "id":
+					targets__[i__] = cvt__0
+
+				case "trace_id":
+					targets__[i__] = cvt__1
+
+				case "ordinal":
+					targets__[i__] = &result__.Ordinal
+
+				case "conversation_request_id":
+					targets__[i__] = &result__.ConversationRequestID
+
+				case "created_at":
+					targets__[i__] = &result__.CreatedAt
+
+				case "status":
+					targets__[i__] = cvt__5
+
+				case "status_data":
+					targets__[i__] = cvt__6
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}
+
+func (q *generatedTraceRequestQueries) FindRequestDurations(ctx context.Context, traceID TraceID, params *TraceRequestLookupParams) ([]TraceRequestDurationRow, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT r.id AS request_id, r.created_at, MAX(m.created_at) AS latest_message_at "
+	sqlText__ += "FROM trace_request r "
+	sqlText__ += "LEFT JOIN trace_hop h ON h.trace_request_id = r.id "
+	sqlText__ += "LEFT JOIN trace_message m ON m.hop_id = h.id "
+	sqlText__ += "WHERE r.trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	sqlText__ += "AND r.id IN ( "
+	sqlText__ += collectErr__(params.RequestIDs.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") "
+	sqlText__ += "GROUP BY r.id, r.created_at; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []TraceRequestDurationRow
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ TraceRequestDurationRow
+
+		cvt__0 := converters.EntityIDScanner(&result__.RequestID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__2 := converters.OptionalScanner(&result__.LatestMessageAt, func(dst__ *time.Time) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "request_id":
+				targets__[i__] = cvt__0
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			case "latest_message_at":
+				targets__[i__] = cvt__2
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
+func (q *generatedTraceRequestQueries) FindRequestPage(ctx context.Context, traceID TraceID, afterID optional.Optional[TraceRequestID], limit int) ([]*TraceRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * FROM trace_request "
+	sqlText__ += "WHERE trace_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	if afterID.IsSet() {
+		sqlText__ += "AND id > "
+		sqlText__ += vars__.CreatePlaceholder("after_id", converters.OptionalValuer(afterID, func(src__ TraceRequestID) driver.Valuer {
+			return converters.EntityIDValuer(src__)
+		}))
+		sqlText__ += " "
+	}
+	sqlText__ += "ORDER BY id ASC "
+	sqlText__ += "LIMIT "
+	sqlText__ += vars__.CreatePlaceholder("limit", limit)
+	sqlText__ += " "
+	sqlText__ += "; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return nil, buildErr

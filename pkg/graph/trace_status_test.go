@@ -223,23 +223,22 @@ func TestTraceRequestStatusOfFailed(t *testing.T) {
 func traceRequestStatus(t *testing.T, r *Resolver, tr *trace.Trace) (*string, any) {
 	t.Helper()
 	var resp struct {
-		Trace struct {
-			Requests []struct {
-				Status     *string
-				StatusData any
-			}
+		TraceRequest *struct {
+			Status     *string
+			StatusData any
 		}
 	}
-	graphQLClient(r).MustPost(`query($id: TraceID!) { trace(id: $id) { requests { status statusData } } }`,
+	graphQLClient(r).MustPost(`query($id: TraceID!) { traceRequest(traceID: $id, index: 0) { status statusData } }`,
 		&resp, client.Var("id", tr.ID.ExternalRepresentation()))
-	if len(resp.Trace.Requests) != 1 {
-		t.Fatalf("requests = %+v, want one", resp.Trace.Requests)
+	if resp.TraceRequest == nil {
+		t.Fatal("request not found")
 	}
-	return resp.Trace.Requests[0].Status, resp.Trace.Requests[0].StatusData
+	return resp.TraceRequest.Status, resp.TraceRequest.StatusData
 }
 
 func setupTraceDB(t *testing.T) *tx.DB {
 	t.Helper()
+	pkgsqlite.RegisterStdlibFunctions()
 	dbURL := "file:" + t.TempDir() + "/trace.db?_pragma=foreign_keys(1)"
 	migrator, err := sql.Open("sqlite", dbURL)
 	if err != nil {

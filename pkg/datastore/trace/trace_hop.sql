@@ -20,7 +20,8 @@ SELECT
 FROM 
     trace_hop
 WHERE 
-    trace_request_id = :trace_request_id;
+    trace_request_id = :trace_request_id
+ORDER BY id ASC;
 
 -- name: FindByParentID
 SELECT 

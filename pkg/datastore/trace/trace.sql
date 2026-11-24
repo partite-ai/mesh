@@ -98,3 +98,17 @@ WHERE id IN (
     ORDER BY last_activity_at
     LIMIT :limit
 );
+-- name: FindTraceCostTotal
+SELECT t.id AS trace_id,
+       SUM(CASE WHEN mt.cost_total >= -1.7976931348623157e308
+                     AND mt.cost_total <= 1.7976931348623157e308
+                THEN mt.cost_total ELSE NULL END) AS cost_total
+FROM trace t
+LEFT JOIN trace_request r ON r.trace_id = t.id
+LEFT JOIN trace_hop h ON h.trace_request_id = r.id
+LEFT JOIN trace_message m ON m.hop_id = h.id
+LEFT JOIN trace_model mt ON mt.id = (
+  SELECT MAX(mt2.id) FROM trace_model mt2 WHERE mt2.trace_message_id = m.id
+)
+WHERE t.id = :trace_id
+GROUP BY t.id;

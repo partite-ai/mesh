@@ -14,6 +14,18 @@ func (q ConversationRequestQueries) GetConversationRequest(ctx context.Context, 
 	return q.getConversationRequest(ctx, conversationID, requestID, lockMode)
 }
 
+// FindConversationRequestsByIDs returns only the requested members of a conversation.
+func (q ConversationRequestQueries) FindConversationRequestsByIDs(ctx context.Context, conversationID ConversationID, requestIDs []ConversationRequestID) ([]*ConversationRequest, error) {
+	if len(requestIDs) == 0 {
+		return []*ConversationRequest{}, nil
+	}
+	values := make(modelg.InValues, len(requestIDs))
+	for i, id := range requestIDs {
+		values[i] = int64(id)
+	}
+	return q.findConversationRequestsByIDs(ctx, conversationID, values)
+}
+
 // FindRequestsOfConversationsWithStatus returns the requests with status of
 // the conversations with these IDs. SQLite has one writer, so it takes no
 // lock there.

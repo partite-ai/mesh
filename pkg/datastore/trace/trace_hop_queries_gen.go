@@ -614,7 +614,7 @@ func (q *generatedTraceHopQueries) FindByTraceRequestID(ctx context.Context, tra
 	sqlText__ += "trace_request_id = "
 	sqlText__ += vars__.CreatePlaceholder("trace_request_id", converters.EntityIDValuer(traceRequestID))
 	sqlText__ += " "
-	sqlText__ += "; "
+	sqlText__ += "ORDER BY id ASC; "
 
 	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
 		return nil, buildErr

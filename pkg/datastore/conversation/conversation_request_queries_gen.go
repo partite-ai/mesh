@@ -629,6 +629,110 @@ func (q *generatedConversationRequestQueries) SetRequestStatus(ctx context.Conte
 
 }
 
+func (q *generatedConversationRequestQueries) findConversationRequestsByIDs(ctx context.Context, conversationID ConversationID, requestIDs modelg.InValues) ([]*ConversationRequest, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT * FROM conversation_request WHERE conversation_id = "
+	sqlText__ += vars__.CreatePlaceholder("conversation_id", converters.EntityIDValuer(conversationID))
+	sqlText__ += " "
+	sqlText__ += "AND id IN ( "
+	sqlText__ += collectErr__(requestIDs.SQLText(&modelg.SQLTexterContext{Context: ctx, Vars: vars__, Mode: ""})) + " "
+	sqlText__ += ") ORDER BY id ASC; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*ConversationRequest
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ ConversationRequest
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.EntityIDScanner(&result__.ConversationID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__2 := converters.SerializableValueScanner(&result__.Request)
+
+		cvt__4 := converters.JSONScanner(&result__.Tags)
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "conversation_id":
+				targets__[i__] = cvt__1
+
+			case "request":
+				targets__[i__] = cvt__2
+
+			case "status":
+				targets__[i__] = &result__.Status
+
+			case "tags":
+				targets__[i__] = cvt__4
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			case "updated_at":
+				targets__[i__] = &result__.UpdatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}
+
 func (q *generatedConversationRequestQueries) findRequestsOfConversationsWithStatus(ctx context.Context, conversationIDs modelg.InValues, status ConversationRequestStatus, forUpdate LockMode) ([]*RequestOfConversation, error) {
 	var sqlText__ string
 	vars__ := q.db.CreateVariablesScope()

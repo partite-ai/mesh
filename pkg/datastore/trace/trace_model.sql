@@ -60,6 +60,14 @@ JOIN trace_hop h ON h.id = m.hop_id
 JOIN trace_request r ON r.id = h.trace_request_id
 WHERE r.trace_id = :trace_id;
 
+-- name: FindByTraceRequestID
+SELECT mt.* FROM trace_model mt
+JOIN trace_message m ON m.id = mt.trace_message_id
+JOIN trace_hop h ON h.id = m.hop_id
+WHERE h.trace_request_id = :trace_request_id
+  AND mt.id = (SELECT MAX(mt2.id) FROM trace_model mt2 WHERE mt2.trace_message_id = m.id)
+ORDER BY mt.id ASC;
+
 -- name: FindByHopID
 SELECT mt.*
 FROM trace_model mt

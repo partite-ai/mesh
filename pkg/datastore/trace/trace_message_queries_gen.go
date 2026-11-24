@@ -496,3 +496,112 @@ func (q *generatedTraceMessageQueries) FindByTraceID(ctx context.Context, traceI
 	return allRows__, nil
 
 }
+
+func (q *generatedTraceMessageQueries) FindByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) ([]*TraceMessage, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT m.* FROM trace_message m "
+	sqlText__ += "JOIN trace_hop h ON h.id = m.hop_id "
+	sqlText__ += "WHERE h.trace_request_id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_request_id", converters.EntityIDValuer(traceRequestID))
+	sqlText__ += " "
+	sqlText__ += "ORDER BY m.id ASC; "
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return nil, buildErr
+	}
+
+	var allRows__ []*TraceMessage
+
+	rowItr__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	var targets__ []any
+	for row__, err__ := range rowItr__ {
+		if err__ != nil {
+			return nil, err__
+		}
+
+		cols__, err__ := row__.Columns()
+		if err__ != nil {
+			return nil, err__
+		}
+		if targets__ == nil {
+			targets__ = make([]any, len(cols__))
+		}
+
+		var result__ TraceMessage
+
+		cvt__0 := converters.EntityIDScanner(&result__.ID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__1 := converters.EntityIDScanner(&result__.HopID, func(dst__ *int64) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__4 := converters.SerializableValueScanner(&result__.MessageParts)
+
+		cvt__6 := converters.OptionalScanner(&result__.ErrorMessage, func(dst__ *string) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		for i__, colName__ := range cols__ {
+			switch colName__ {
+
+			case "id":
+				targets__[i__] = cvt__0
+
+			case "hop_id":
+				targets__[i__] = cvt__1
+
+			case "ordinal":
+				targets__[i__] = &result__.Ordinal
+
+			case "message_role":
+				targets__[i__] = &result__.MessageRole
+
+			case "message_parts":
+				targets__[i__] = cvt__4
+
+			case "is_error":
+				targets__[i__] = &result__.IsError
+
+			case "error_message":
+				targets__[i__] = cvt__6
+
+			case "created_at":
+				targets__[i__] = &result__.CreatedAt
+
+			default:
+				if !strings.HasPrefix(colName__, "$$") {
+					return nil, fmt.Errorf("unexpected column %s", colName__)
+				}
+				contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+				if contextVarTarget__ == nil {
+					var dummy any
+					contextVarTarget__ = &dummy
+				}
+				targets__[i__] = contextVarTarget__
+			}
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return nil, err
+		}
+
+		allRows__ = append(allRows__, &result__)
+
+	}
+
+	return allRows__, nil
+
+}

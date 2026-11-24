@@ -35,6 +35,35 @@ WHERE
 order by 
     id ASC;
 
+-- name: FindRequestPage
+SELECT * FROM trace_request
+WHERE trace_id = :trace_id
+--when :after_id.IsSet
+  AND id > :after_id
+--endwhen
+ORDER BY id ASC
+LIMIT :limit;
+
+-- name: CountRequests
+SELECT COUNT(*) FROM trace_request WHERE trace_id = :trace_id;
+
+-- name: CountRequestsBefore
+SELECT COUNT(*) FROM trace_request WHERE trace_id = :trace_id AND id < :request_id;
+
+-- name: FindRequestByIndex
+SELECT * FROM trace_request WHERE trace_id = :trace_id ORDER BY id ASC LIMIT 1 OFFSET :request_index;
+
+-- name: FindRequestByScopedConversationID
+SELECT * FROM trace_request WHERE trace_id = :trace_id AND conversation_request_id = :conversation_request_id;
+
+-- name: FindRequestDurations
+SELECT r.id AS request_id, r.created_at, MAX(m.created_at) AS latest_message_at
+FROM trace_request r
+LEFT JOIN trace_hop h ON h.trace_request_id = r.id
+LEFT JOIN trace_message m ON m.hop_id = h.id
+WHERE r.trace_id = :trace_id AND r.id IN (:request_ids!)
+GROUP BY r.id, r.created_at;
+
 -- name: FindByID
 SELECT 
     *

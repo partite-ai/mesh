@@ -17,7 +17,7 @@ type traceLevels struct {
 	status, statusData, hops, messages, modelTraces bool
 }
 
-// selectedTraceLevels reads which parts the requests field of ctx selects.
+// selectedTraceLevels reads which parts the request field of ctx selects.
 func selectedTraceLevels(ctx context.Context) traceLevels {
 	opCtx := graphql.GetOperationContext(ctx)
 	var levels traceLevels
@@ -45,76 +45,6 @@ func selectedTraceLevels(ctx context.Context) traceLevels {
 	return levels
 }
 
-// traceRequests returns the requests of tr with the parts below them that the
-// requests field of ctx selects, read with one query for each level.
-func (r *Resolver) traceRequests(ctx context.Context, tr *trace.Trace) ([]*model.TraceRequest, error) {
-	rows, err := r.requestQueries.FindByTraceID(ctx, tr.ID)
-	if err != nil {
-		return nil, err
-	}
-	requests := make([]*model.TraceRequest, len(rows))
-	for i, row := range rows {
-		requests[i] = &model.TraceRequest{TraceRequest: row}
-	}
-
-	levels := selectedTraceLevels(ctx)
-	if levels.status || levels.statusData {
-		if err := r.loadTraceStatuses(ctx, tr, requests, levels.statusData); err != nil {
-			return nil, err
-		}
-	}
-	if !levels.hops {
-		return requests, nil
-	}
-
-	hopRows, err := r.hopQueries.FindByTraceID(ctx, tr.ID)
-	if err != nil {
-		return nil, err
-	}
-	hopsByRequest := make(map[trace.TraceRequestID][]*model.TraceHop, len(requests))
-	hops := make([]*model.TraceHop, len(hopRows))
-	for i, row := range hopRows {
-		hops[i] = &model.TraceHop{TraceHop: row, Messages: []*model.TraceMessage{}}
-		hopsByRequest[row.TraceRequestID] = append(hopsByRequest[row.TraceRequestID], hops[i])
-	}
-	for _, request := range requests {
-		request.Hops = hopsByRequest[request.ID]
-		if request.Hops == nil {
-			request.Hops = []*model.TraceHop{}
-		}
-	}
-	if !levels.messages {
-		return requests, nil
-	}
-
-	messageRows, err := r.messageQueries.FindByTraceID(ctx, tr.ID)
-	if err != nil {
-		return nil, err
-	}
-	modelTraces := map[trace.TraceMessageID]*trace.TraceModel{}
-	if levels.modelTraces {
-		modelTraceRows, err := r.modelTraceQueries.FindByTraceID(ctx, tr.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range modelTraceRows {
-			modelTraces[row.TraceMessageID] = row
-		}
-	}
-	hopsByID := make(map[trace.TraceHopID]*model.TraceHop, len(hops))
-	for _, hop := range hops {
-		hopsByID[hop.ID] = hop
-	}
-	for _, row := range messageRows {
-		hop, ok := hopsByID[row.HopID]
-		if !ok {
-			continue
-		}
-		hop.Messages = append(hop.Messages, &model.TraceMessage{TraceMessage: row, ModelTrace: modelTraces[row.ID]})
-	}
-	return requests, nil
-}
-
 // loadTraceStatuses sets the status of each request of tr, and its status data
 // when withData is set. A request whose conversation is in this database has
 // the status of its conversation request, read with one query for the
@@ -123,7 +53,13 @@ func (r *Resolver) traceRequests(ctx context.Context, tr *trace.Trace) ([]*model
 func (r *Resolver) loadTraceStatuses(ctx context.Context, tr *trace.Trace, requests []*model.TraceRequest, withData bool) error {
 	byID := map[string]*conversation.ConversationRequest{}
 	if convoID, err := common.ParseID[conversation.Conversation](tr.ConversationID); err == nil {
-		rows, err := r.conversationRequestQueries.FindConversationRequestsByConversationID(ctx, convoID)
+		ids := make([]conversation.ConversationRequestID, 0, len(requests))
+		for _, request := range requests {
+			if id, err := common.ParseID[conversation.ConversationRequest](string(request.ConversationRequestID)); err == nil {
+				ids = append(ids, id)
+			}
+		}
+		rows, err := r.conversationRequestQueries.FindConversationRequestsByIDs(ctx, convoID, ids)
 		if err != nil {
 			return err
 		}
