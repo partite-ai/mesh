@@ -185,6 +185,7 @@ func (p *RequestWindowParams) HasExcludedTags() bool {
 }
 
 type conversationRequestQueries interface {
+	findConversationRequestsByIDs(ctx context.Context, conversationID ConversationID, requestIDs modelg.InValues) ([]*ConversationRequest, error)
 	FindRequestsByWindow(ctx context.Context, params *RequestWindowParams) (common.PagedRowSet[RequestWindowRow, int64], error)
 	FindConversationRequestsByConversationID(ctx context.Context, conversationID ConversationID) ([]*ConversationRequest, error)
 	FindConversationRequestsAfter(ctx context.Context, conversationID ConversationID, afterID ConversationRequestID, limit int) ([]*ConversationRequest, error)

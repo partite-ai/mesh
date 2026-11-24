@@ -758,3 +758,96 @@ func (q *generatedTraceQueries) FindTraceByID(ctx context.Context, traceID Trace
 	return &result__, sql.ErrNoRows
 
 }
+
+func (q *generatedTraceQueries) FindTraceCostTotal(ctx context.Context, traceID TraceID) (*TraceCostRow, error) {
+	var sqlText__ string
+	vars__ := q.db.CreateVariablesScope()
+	var queryBuildErrs__ []error
+	collectErr__ := func(s string, err error) string {
+		if err != nil {
+			queryBuildErrs__ = append(queryBuildErrs__, err)
+		}
+		return s
+	}
+	_ = collectErr__
+
+	sqlText__ += "SELECT t.id AS trace_id, "
+	sqlText__ += "SUM(CASE WHEN mt.cost_total >= -1.7976931348623157e308 "
+	sqlText__ += "AND mt.cost_total <= 1.7976931348623157e308 "
+	sqlText__ += "THEN mt.cost_total ELSE NULL END) AS cost_total "
+	sqlText__ += "FROM trace t "
+	sqlText__ += "LEFT JOIN trace_request r ON r.trace_id = t.id "
+	sqlText__ += "LEFT JOIN trace_hop h ON h.trace_request_id = r.id "
+	sqlText__ += "LEFT JOIN trace_message m ON m.hop_id = h.id "
+	sqlText__ += "LEFT JOIN trace_model mt ON mt.id = ( "
+	sqlText__ += "SELECT MAX(mt2.id) FROM trace_model mt2 WHERE mt2.trace_message_id = m.id "
+	sqlText__ += ") "
+	sqlText__ += "WHERE t.id = "
+	sqlText__ += vars__.CreatePlaceholder("trace_id", converters.EntityIDValuer(traceID))
+	sqlText__ += " "
+	sqlText__ += "GROUP BY t.id; "
+
+	var result__ TraceCostRow
+
+	if buildErr := errors.Join(queryBuildErrs__...); buildErr != nil {
+		return &result__, buildErr
+	}
+
+	rowIter__ := q.db.Query(ctx, sqlText__, vars__.QueryArguments()...)
+
+	cvt__0 := converters.EntityIDScanner(&result__.TraceID, func(dst__ *int64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	cvt__1 := converters.OptionalScanner(&result__.CostTotal, func(dst__ *float64) sql.Scanner {
+		return basicScanner{dest: dst__}
+	})
+
+	var targets__ []any
+
+	for row__, err__ := range rowIter__ {
+		if err__ != nil {
+			return &result__, err__
+		}
+
+		if targets__ == nil {
+
+			cols__, err__ := row__.Columns()
+			if err__ != nil {
+				return &result__, err__
+			}
+
+			targets__ = make([]any, len(cols__))
+			for i__, colName__ := range cols__ {
+				switch colName__ {
+
+				case "trace_id":
+					targets__[i__] = cvt__0
+
+				case "cost_total":
+					targets__[i__] = cvt__1
+
+				default:
+					if !strings.HasPrefix(colName__, "$$") {
+						return &result__, fmt.Errorf("unexpected column %s", colName__)
+					}
+					contextVarTarget__ := modelg.ContextVarsFromContext(ctx).GetScanTarget(colName__[2:])
+					if contextVarTarget__ == nil {
+						var dummy any
+						contextVarTarget__ = &dummy
+					}
+					targets__[i__] = contextVarTarget__
+				}
+			}
+
+		}
+
+		if err := row__.Scan(targets__...); err != nil {
+			return &result__, err
+		}
+		return &result__, nil
+	}
+
+	return &result__, sql.ErrNoRows
+
+}

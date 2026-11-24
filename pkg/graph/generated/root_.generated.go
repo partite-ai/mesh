@@ -1557,6 +1557,7 @@ type ComplexityRoot struct {
 		Skills                            func(childComplexity int, first int, after *string, orderBy model.SkillOrderBy, order model.Order, query *string) int
 		TestMcpConnection                 func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], targetURL *string, oauthClientCredentials *model.McpConnectionOauthClientCredentials, oauthAuthorizationCodeCredentials *model.McpConnectionOauthAuthorizationCodeCredentials, basicCredentials *model.McpConnectionBasicCredentials, headerCredentials *model.McpConnectionHeaderCredentials, noCredentials *bool) int
 		Trace                             func(childComplexity int, id *common.EntityID[trace.Trace], conversationID *string) int
+		TraceRequest                      func(childComplexity int, traceID *common.EntityID[trace.Trace], index *int, requestID *common.EntityID[trace.TraceRequest], conversationRequestID *string) int
 		Traces                            func(childComplexity int, first int, after *string, orderBy model.TraceOrderBy, order model.Order, query *string, filter *model.TraceFilter) int
 		WebhookDestination                func(childComplexity int, id common.EntityID[configuration.WebhookDestination]) int
 		WebhookDestinations               func(childComplexity int, first int, after *string, orderBy model.WebhookDestinationOrderBy, order model.Order, query *string) int
@@ -1677,12 +1678,13 @@ type ComplexityRoot struct {
 	}
 
 	Trace struct {
-		ConversationID func(childComplexity int) int
-		CreatedAt      func(childComplexity int) int
-		ID             func(childComplexity int) int
-		MeshSnapshot   func(childComplexity int) int
-		Requests       func(childComplexity int) int
-		Resources      func(childComplexity int) int
+		ConversationID   func(childComplexity int) int
+		CostTotal        func(childComplexity int) int
+		CreatedAt        func(childComplexity int) int
+		ID               func(childComplexity int) int
+		MeshSnapshot     func(childComplexity int) int
+		RequestSummaries func(childComplexity int, first int, after *string) int
+		Resources        func(childComplexity int) int
 	}
 
 	TraceConnection struct {
@@ -1755,10 +1757,32 @@ type ComplexityRoot struct {
 	TraceRequest struct {
 		ConversationRequestID func(childComplexity int) int
 		CreatedAt             func(childComplexity int) int
+		DurationMs            func(childComplexity int) int
 		Hops                  func(childComplexity int) int
 		ID                    func(childComplexity int) int
 		Status                func(childComplexity int) int
 		StatusData            func(childComplexity int) int
+	}
+
+	TraceRequestSummary struct {
+		ConversationRequestID func(childComplexity int) int
+		CreatedAt             func(childComplexity int) int
+		DurationMs            func(childComplexity int) int
+		ID                    func(childComplexity int) int
+		Index                 func(childComplexity int) int
+		Status                func(childComplexity int) int
+		StatusData            func(childComplexity int) int
+	}
+
+	TraceRequestSummaryConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	TraceRequestSummaryEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	TraceUserSystemInstructions struct {
@@ -9539,6 +9563,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Trace(childComplexity, args["id"].(*common.EntityID[trace.Trace]), args["conversationID"].(*string)), true
 
+	case "Query.traceRequest":
+		if e.ComplexityRoot.Query.TraceRequest == nil {
+			break
+		}
+
+		args, err := ec.field_Query_traceRequest_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.TraceRequest(childComplexity, args["traceID"].(*common.EntityID[trace.Trace]), args["index"].(*int), args["requestID"].(*common.EntityID[trace.TraceRequest]), args["conversationRequestID"].(*string)), true
+
 	case "Query.traces":
 		if e.ComplexityRoot.Query.Traces == nil {
 			break
@@ -10121,6 +10157,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Trace.ConversationID(childComplexity), true
 
+	case "Trace.costTotal":
+		if e.ComplexityRoot.Trace.CostTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Trace.CostTotal(childComplexity), true
+
 	case "Trace.createdAt":
 		if e.ComplexityRoot.Trace.CreatedAt == nil {
 			break
@@ -10142,12 +10185,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Trace.MeshSnapshot(childComplexity), true
 
-	case "Trace.requests":
-		if e.ComplexityRoot.Trace.Requests == nil {
+	case "Trace.requestSummaries":
+		if e.ComplexityRoot.Trace.RequestSummaries == nil {
 			break
 		}
 
-		return e.ComplexityRoot.Trace.Requests(childComplexity), true
+		args, err := ec.field_Trace_requestSummaries_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Trace.RequestSummaries(childComplexity, args["first"].(int), args["after"].(*string)), true
 
 	case "Trace.resources":
 		if e.ComplexityRoot.Trace.Resources == nil {
@@ -10513,6 +10561,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceRequest.CreatedAt(childComplexity), true
 
+	case "TraceRequest.durationMs":
+		if e.ComplexityRoot.TraceRequest.DurationMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequest.DurationMs(childComplexity), true
+
 	case "TraceRequest.hops":
 		if e.ComplexityRoot.TraceRequest.Hops == nil {
 			break
@@ -10540,6 +10595,90 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TraceRequest.StatusData(childComplexity), true
+
+	case "TraceRequestSummary.conversationRequestID":
+		if e.ComplexityRoot.TraceRequestSummary.ConversationRequestID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.ConversationRequestID(childComplexity), true
+
+	case "TraceRequestSummary.createdAt":
+		if e.ComplexityRoot.TraceRequestSummary.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.CreatedAt(childComplexity), true
+
+	case "TraceRequestSummary.durationMs":
+		if e.ComplexityRoot.TraceRequestSummary.DurationMs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.DurationMs(childComplexity), true
+
+	case "TraceRequestSummary.id":
+		if e.ComplexityRoot.TraceRequestSummary.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.ID(childComplexity), true
+
+	case "TraceRequestSummary.index":
+		if e.ComplexityRoot.TraceRequestSummary.Index == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.Index(childComplexity), true
+
+	case "TraceRequestSummary.status":
+		if e.ComplexityRoot.TraceRequestSummary.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.Status(childComplexity), true
+
+	case "TraceRequestSummary.statusData":
+		if e.ComplexityRoot.TraceRequestSummary.StatusData == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.StatusData(childComplexity), true
+
+	case "TraceRequestSummaryConnection.edges":
+		if e.ComplexityRoot.TraceRequestSummaryConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummaryConnection.Edges(childComplexity), true
+
+	case "TraceRequestSummaryConnection.pageInfo":
+		if e.ComplexityRoot.TraceRequestSummaryConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummaryConnection.PageInfo(childComplexity), true
+
+	case "TraceRequestSummaryConnection.totalCount":
+		if e.ComplexityRoot.TraceRequestSummaryConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummaryConnection.TotalCount(childComplexity), true
+
+	case "TraceRequestSummaryEdge.cursor":
+		if e.ComplexityRoot.TraceRequestSummaryEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummaryEdge.Cursor(childComplexity), true
+
+	case "TraceRequestSummaryEdge.node":
+		if e.ComplexityRoot.TraceRequestSummaryEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummaryEdge.Node(childComplexity), true
 
 	case "TraceUserSystemInstructions.sectionName":
 		if e.ComplexityRoot.TraceUserSystemInstructions.SectionName == nil {
@@ -12566,7 +12705,29 @@ type TraceRequest
   createdAt: Time!
   status: RequestStatus
   statusData: SerializableValue
+  durationMs: Float @goField(forceResolver: true)
   hops: [TraceHop!]!
+}
+
+type TraceRequestSummary {
+  id: TraceRequestID!
+  conversationRequestID: String!
+  createdAt: Time!
+  status: RequestStatus
+  statusData: SerializableValue
+  index: Int!
+  durationMs: Float
+}
+
+type TraceRequestSummaryEdge {
+  node: TraceRequestSummary!
+  cursor: String!
+}
+
+type TraceRequestSummaryConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [TraceRequestSummaryEdge!]!
 }
 
 type AgentSnapshot
@@ -12669,7 +12830,8 @@ type Trace
   createdAt: Time!
 
   meshSnapshot: MeshSnapshot!
-  requests: [TraceRequest!]! @cost(weight: 100)
+  requestSummaries(first: Int! = 50, after: String): TraceRequestSummaryConnection! @goField(forceResolver: true)
+  costTotal: Float @goField(forceResolver: true)
   resources: [Resource!]!
 }
 
@@ -13163,6 +13325,7 @@ type Query {
     filter: TraceFilter
   ): TraceConnection!
   trace(id: TraceID, conversationID: String): Trace!
+  traceRequest(traceID: TraceID, index: Int, requestID: TraceRequestID, conversationRequestID: String): TraceRequest
 
   installedParticles(
     first: Int! = 10
@@ -19835,8 +19998,10 @@ func (ec *executionContext) childFields_Trace(ctx context.Context, field graphql
 		return ec.fieldContext_Trace_createdAt(ctx, field)
 	case "meshSnapshot":
 		return ec.fieldContext_Trace_meshSnapshot(ctx, field)
-	case "requests":
-		return ec.fieldContext_Trace_requests(ctx, field)
+	case "requestSummaries":
+		return ec.fieldContext_Trace_requestSummaries(ctx, field)
+	case "costTotal":
+		return ec.fieldContext_Trace_costTotal(ctx, field)
 	case "resources":
 		return ec.fieldContext_Trace_resources(ctx, field)
 	}
@@ -19989,10 +20154,54 @@ func (ec *executionContext) childFields_TraceRequest(ctx context.Context, field 
 		return ec.fieldContext_TraceRequest_status(ctx, field)
 	case "statusData":
 		return ec.fieldContext_TraceRequest_statusData(ctx, field)
+	case "durationMs":
+		return ec.fieldContext_TraceRequest_durationMs(ctx, field)
 	case "hops":
 		return ec.fieldContext_TraceRequest_hops(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TraceRequest", field.Name)
+}
+
+func (ec *executionContext) childFields_TraceRequestSummary(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_TraceRequestSummary_id(ctx, field)
+	case "conversationRequestID":
+		return ec.fieldContext_TraceRequestSummary_conversationRequestID(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_TraceRequestSummary_createdAt(ctx, field)
+	case "status":
+		return ec.fieldContext_TraceRequestSummary_status(ctx, field)
+	case "statusData":
+		return ec.fieldContext_TraceRequestSummary_statusData(ctx, field)
+	case "index":
+		return ec.fieldContext_TraceRequestSummary_index(ctx, field)
+	case "durationMs":
+		return ec.fieldContext_TraceRequestSummary_durationMs(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TraceRequestSummary", field.Name)
+}
+
+func (ec *executionContext) childFields_TraceRequestSummaryConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_TraceRequestSummaryConnection_totalCount(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_TraceRequestSummaryConnection_pageInfo(ctx, field)
+	case "edges":
+		return ec.fieldContext_TraceRequestSummaryConnection_edges(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TraceRequestSummaryConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_TraceRequestSummaryEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "node":
+		return ec.fieldContext_TraceRequestSummaryEdge_node(ctx, field)
+	case "cursor":
+		return ec.fieldContext_TraceRequestSummaryEdge_cursor(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TraceRequestSummaryEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_TraceUserSystemInstructions(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {

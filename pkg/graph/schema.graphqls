@@ -1375,7 +1375,29 @@ type TraceRequest
   createdAt: Time!
   status: RequestStatus
   statusData: SerializableValue
+  durationMs: Float @goField(forceResolver: true)
   hops: [TraceHop!]!
+}
+
+type TraceRequestSummary {
+  id: TraceRequestID!
+  conversationRequestID: String!
+  createdAt: Time!
+  status: RequestStatus
+  statusData: SerializableValue
+  index: Int!
+  durationMs: Float
+}
+
+type TraceRequestSummaryEdge {
+  node: TraceRequestSummary!
+  cursor: String!
+}
+
+type TraceRequestSummaryConnection {
+  totalCount: Int!
+  pageInfo: PageInfo!
+  edges: [TraceRequestSummaryEdge!]!
 }
 
 type AgentSnapshot
@@ -1478,7 +1500,8 @@ type Trace
   createdAt: Time!
 
   meshSnapshot: MeshSnapshot!
-  requests: [TraceRequest!]! @cost(weight: 100)
+  requestSummaries(first: Int! = 50, after: String): TraceRequestSummaryConnection! @goField(forceResolver: true)
+  costTotal: Float @goField(forceResolver: true)
   resources: [Resource!]!
 }
 
@@ -1972,6 +1995,7 @@ type Query {
     filter: TraceFilter
   ): TraceConnection!
   trace(id: TraceID, conversationID: String): Trace!
+  traceRequest(traceID: TraceID, index: Int, requestID: TraceRequestID, conversationRequestID: String): TraceRequest
 
   installedParticles(
     first: Int! = 10

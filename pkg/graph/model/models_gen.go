@@ -2227,6 +2227,27 @@ type TraceMessageParts struct {
 	AgentThinking           []string                   `json:"agentThinking,omitempty"`
 }
 
+type TraceRequestSummary struct {
+	ID                    common.EntityID[trace.TraceRequest] `json:"id"`
+	ConversationRequestID string                              `json:"conversationRequestID"`
+	CreatedAt             time.Time                           `json:"createdAt"`
+	Status                *RequestStatus                      `json:"status,omitempty"`
+	StatusData            serializable.Value                  `json:"statusData,omitempty"`
+	Index                 int                                 `json:"index"`
+	DurationMs            *float64                            `json:"durationMs,omitempty"`
+}
+
+type TraceRequestSummaryConnection struct {
+	TotalCount int                        `json:"totalCount"`
+	PageInfo   *PageInfo                  `json:"pageInfo"`
+	Edges      []*TraceRequestSummaryEdge `json:"edges"`
+}
+
+type TraceRequestSummaryEdge struct {
+	Node   *TraceRequestSummary `json:"node"`
+	Cursor string               `json:"cursor"`
+}
+
 type TraceUserSystemInstructions struct {
 	SectionName *string `json:"sectionName,omitempty"`
 	Text        *string `json:"text,omitempty"`

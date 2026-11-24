@@ -69,7 +69,14 @@ type traceQueries interface {
 	DeleteTrace(ctx context.Context, traceID TraceID) error
 	FindTraceByConversationID(ctx context.Context, conversationID string) (*Trace, error)
 	FindTraceByID(ctx context.Context, traceID TraceID) (*Trace, error)
+	FindTraceCostTotal(ctx context.Context, traceID TraceID) (*TraceCostRow, error)
 	DeleteIdleTraces(ctx context.Context, idleSince time.Time, limit int) (sql.Result, error)
+}
+
+// TraceCostRow is the sum of recorded costs for a trace.
+type TraceCostRow struct {
+	TraceID   TraceID
+	CostTotal optional.Optional[float64]
 }
 
 // TraceRequest represents a user request in a trace
@@ -107,6 +114,13 @@ type TraceRequestCreateParams struct {
 
 type TraceRequestLookupParams struct{ RequestIDs modelg.InValues }
 
+// TraceRequestDurationRow contains the timestamps used to calculate duration.
+type TraceRequestDurationRow struct {
+	RequestID       TraceRequestID
+	CreatedAt       time.Time
+	LatestMessageAt optional.Optional[time.Time]
+}
+
 // TraceRequestSnapshotRow contains request mappings and retained version metadata.
 type TraceRequestSnapshotRow struct {
 	ConversationRequestID string
@@ -118,6 +132,12 @@ type TraceRequestSnapshotRow struct {
 }
 
 type traceRequestQueries interface {
+	FindRequestPage(ctx context.Context, traceID TraceID, afterID optional.Optional[TraceRequestID], limit int) ([]*TraceRequest, error)
+	CountRequests(ctx context.Context, traceID TraceID) (int, error)
+	CountRequestsBefore(ctx context.Context, traceID TraceID, requestID TraceRequestID) (int, error)
+	FindRequestByIndex(ctx context.Context, traceID TraceID, requestIndex int) (*TraceRequest, error)
+	FindRequestByScopedConversationID(ctx context.Context, traceID TraceID, conversationRequestID conversation.RequestID) (*TraceRequest, error)
+	FindRequestDurations(ctx context.Context, traceID TraceID, params *TraceRequestLookupParams) ([]TraceRequestDurationRow, error)
 	FindTraceRequestsByConversationRequestIDs(ctx context.Context, params *TraceRequestLookupParams) ([]TraceRequestSnapshotRow, error)
 	CreateTraceRequest(ctx context.Context, params *TraceRequestCreateParams) (*TraceRequest, error)
 	FindByConversationRequestID(ctx context.Context, conversationRequestID conversation.RequestID) (*TraceRequest, error)
@@ -180,6 +200,7 @@ type TraceMessageCreateParams struct {
 }
 
 type traceMessageQueries interface {
+	FindByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) ([]*TraceMessage, error)
 	CreateTraceMessage(ctx context.Context, params *TraceMessageCreateParams) (*TraceMessage, error)
 	FindByID(ctx context.Context, id TraceMessageID) (*TraceMessage, error)
 	FindByHopID(ctx context.Context, hopID TraceHopID) ([]*TraceMessage, error)
@@ -230,6 +251,7 @@ type TraceModelCreateParams struct {
 }
 
 type traceModelQueries interface {
+	FindByTraceRequestID(ctx context.Context, traceRequestID TraceRequestID) ([]*TraceModel, error)
 	CreateTraceModel(ctx context.Context, params *TraceModelCreateParams) (*TraceModel, error)
 	FindByID(ctx context.Context, id TraceModelID) (*TraceModel, error)
 	FindByTraceMessageID(ctx context.Context, traceMessageID TraceMessageID) (*TraceModel, error)
