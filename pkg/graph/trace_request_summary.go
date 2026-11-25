@@ -79,7 +79,32 @@ func (r *Resolver) traceRequestDurations(ctx context.Context, traceID trace.Trac
 	return out, nil
 }
 
-func summarySelectedFields(ctx context.Context) (duration, status, statusData bool) {
+func (r *Resolver) traceRequestCosts(ctx context.Context, traceID trace.TraceID, requests []*trace.TraceRequest) (map[trace.TraceRequestID]*float64, error) {
+	out := make(map[trace.TraceRequestID]*float64, len(requests))
+	if len(requests) == 0 {
+		return out, nil
+	}
+	ids := make(modelg.InValues, len(requests))
+	for i, request := range requests {
+		ids[i] = int64(request.ID)
+	}
+	rows, err := r.requestQueries.FindRequestCosts(ctx, traceID, &trace.TraceRequestLookupParams{RequestIDs: ids})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.CostTotal.HasValue() {
+			value := row.CostTotal.Value()
+			if math.IsNaN(value) || math.IsInf(value, 0) {
+				return nil, fmt.Errorf("request cost is not finite")
+			}
+			out[row.RequestID] = &value
+		}
+	}
+	return out, nil
+}
+
+func summarySelectedFields(ctx context.Context) (duration, status, statusData, cost bool) {
 	op := graphql.GetOperationContext(ctx)
 	for _, edges := range graphql.CollectFieldsCtx(ctx, []string{"TraceRequestSummaryConnection"}) {
 		if edges.Name != "edges" {
@@ -97,11 +122,13 @@ func summarySelectedFields(ctx context.Context) (duration, status, statusData bo
 					status = true
 				case "statusData":
 					statusData = true
+				case "costTotal":
+					cost = true
 				}
 			}
 		}
 	}
-	return duration, status, statusData
+	return duration, status, statusData, cost
 }
 
 func (r *Resolver) requestSummaryPage(ctx context.Context, tr *trace.Trace, first int, after *string) (*model.TraceRequestSummaryConnection, error) {
@@ -155,7 +182,7 @@ func (r *Resolver) requestSummaryPage(ctx context.Context, tr *trace.Trace, firs
 	for i, row := range rows {
 		requests[i] = &model.TraceRequest{TraceRequest: row}
 	}
-	wantsDuration, wantsStatus, wantsStatusData := summarySelectedFields(ctx)
+	wantsDuration, wantsStatus, wantsStatusData, wantsCost := summarySelectedFields(ctx)
 	if wantsStatus || wantsStatusData {
 		if err := r.loadTraceStatuses(ctx, tr, requests, wantsStatusData); err != nil {
 			return nil, err
@@ -168,12 +195,19 @@ func (r *Resolver) requestSummaryPage(ctx context.Context, tr *trace.Trace, firs
 			return nil, err
 		}
 	}
+	var costs map[trace.TraceRequestID]*float64
+	if wantsCost {
+		costs, err = r.traceRequestCosts(ctx, tr.ID, rows)
+		if err != nil {
+			return nil, err
+		}
+	}
 	connection := &model.TraceRequestSummaryConnection{TotalCount: total, PageInfo: &model.PageInfo{HasPreviousPage: previous, HasNextPage: next}, Edges: make([]*model.TraceRequestSummaryEdge, 0, len(rows))}
 	for i, req := range requests {
 		cursor := encodeRequestCursor(tr.ID, req.ID)
 		connection.Edges = append(connection.Edges, &model.TraceRequestSummaryEdge{Cursor: cursor, Node: &model.TraceRequestSummary{
 			ID: req.ID, ConversationRequestID: string(req.ConversationRequestID), CreatedAt: req.CreatedAt,
-			Status: req.Status, StatusData: req.StatusData, Index: index + i, DurationMs: durations[req.ID],
+			Status: req.Status, StatusData: req.StatusData, Index: index + i, DurationMs: durations[req.ID], CostTotal: costs[req.ID],
 		}})
 	}
 	if len(connection.Edges) != 0 {

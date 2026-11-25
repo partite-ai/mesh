@@ -485,6 +485,7 @@ type TraceRequestResolver interface {
 	ConversationRequestID(ctx context.Context, obj *model.TraceRequest) (string, error)
 
 	DurationMs(ctx context.Context, obj *model.TraceRequest) (*float64, error)
+	CostTotal(ctx context.Context, obj *model.TraceRequest) (*float64, error)
 }
 type WebhookDestinationResolver interface {
 	Mesh(ctx context.Context, obj *configuration.WebhookDestination) (*configuration.Mesh, error)
@@ -36867,6 +36868,29 @@ func (ec *executionContext) fieldContext_TraceRequest_durationMs(_ context.Conte
 	return graphql.NewScalarFieldContext("TraceRequest", field, true, true, errors.New("field of type Float does not have child fields"))
 }
 
+func (ec *executionContext) _TraceRequest_costTotal(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequest) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequest_costTotal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.TraceRequest().CostTotal(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequest_costTotal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequest", field, true, true, errors.New("field of type Float does not have child fields"))
+}
+
 func (ec *executionContext) _TraceRequest_hops(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequest) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -37057,6 +37081,29 @@ func (ec *executionContext) _TraceRequestSummary_durationMs(ctx context.Context,
 	)
 }
 func (ec *executionContext) fieldContext_TraceRequestSummary_durationMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type Float does not have child fields"))
+}
+
+func (ec *executionContext) _TraceRequestSummary_costTotal(ctx context.Context, field graphql.CollectedField, obj *model.TraceRequestSummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TraceRequestSummary_costTotal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CostTotal, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TraceRequestSummary_costTotal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TraceRequestSummary", field, false, false, errors.New("field of type Float does not have child fields"))
 }
 
@@ -63009,6 +63056,39 @@ func (ec *executionContext) _TraceRequest(ctx context.Context, sel ast.Selection
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "costTotal":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._TraceRequest_costTotal(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "hops":
 			out.Values[i] = ec._TraceRequest_hops(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -63074,6 +63154,8 @@ func (ec *executionContext) _TraceRequestSummary(ctx context.Context, sel ast.Se
 			}
 		case "durationMs":
 			out.Values[i] = ec._TraceRequestSummary_durationMs(ctx, field, obj)
+		case "costTotal":
+			out.Values[i] = ec._TraceRequestSummary_costTotal(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

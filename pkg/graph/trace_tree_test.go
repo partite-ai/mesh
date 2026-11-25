@@ -134,6 +134,7 @@ func TestTraceRequestDetails(t *testing.T) {
 						ID         string
 						Index      int
 						DurationMs *float64
+						CostTotal  *float64
 					}
 					Cursor string
 				}
@@ -145,7 +146,7 @@ func TestTraceRequestDetails(t *testing.T) {
 		}
 	}
 	graphQLClient(r).MustPost(`query($id: TraceID!) {
-		trace(id: $id) { costTotal requestSummaries(first: 1) { totalCount edges { node { id index durationMs } cursor } pageInfo { hasNextPage endCursor } } }
+		trace(id: $id) { costTotal requestSummaries(first: 1) { totalCount edges { node { id index durationMs costTotal } cursor } pageInfo { hasNextPage endCursor } } }
 	}`, &summary, client.Var("id", want.trace))
 	page := summary.Trace.RequestSummaries
 	if page.TotalCount != 2 || len(page.Edges) != 1 || page.Edges[0].Node.ID != want.first || page.Edges[0].Node.Index != 0 || !page.PageInfo.HasNextPage || page.Edges[0].Node.DurationMs == nil {
@@ -154,13 +155,17 @@ func TestTraceRequestDetails(t *testing.T) {
 	if summary.Trace.CostTotal == nil || *summary.Trace.CostTotal != 0.25 {
 		t.Fatalf("unexpected cost: %v", summary.Trace.CostTotal)
 	}
+	if page.Edges[0].Node.CostTotal == nil || *page.Edges[0].Node.CostTotal != 0.25 {
+		t.Fatalf("unexpected summary cost: %v", page.Edges[0].Node.CostTotal)
+	}
 	var secondPage struct {
 		Trace struct {
 			RequestSummaries struct {
 				Edges []struct {
 					Node struct {
-						ID    string
-						Index int
+						ID        string
+						Index     int
+						CostTotal *float64
 					}
 				}
 				PageInfo struct {
@@ -170,19 +175,23 @@ func TestTraceRequestDetails(t *testing.T) {
 			}
 		}
 	}
-	graphQLClient(r).MustPost(`query($id: TraceID!, $after: String) { trace(id: $id) { requestSummaries(first: 1, after: $after) { edges { node { id index } } pageInfo { hasPreviousPage hasNextPage } } } }`, &secondPage, client.Var("id", want.trace), client.Var("after", page.Edges[0].Cursor))
-	if got := secondPage.Trace.RequestSummaries; len(got.Edges) != 1 || got.Edges[0].Node.ID != want.second || got.Edges[0].Node.Index != 1 || !got.PageInfo.HasPreviousPage || got.PageInfo.HasNextPage {
+	graphQLClient(r).MustPost(`query($id: TraceID!, $after: String) { trace(id: $id) { requestSummaries(first: 1, after: $after) { edges { node { id index costTotal } } pageInfo { hasPreviousPage hasNextPage } } } }`, &secondPage, client.Var("id", want.trace), client.Var("after", page.Edges[0].Cursor))
+	if got := secondPage.Trace.RequestSummaries; len(got.Edges) != 1 || got.Edges[0].Node.ID != want.second || got.Edges[0].Node.Index != 1 || got.Edges[0].Node.CostTotal != nil || !got.PageInfo.HasPreviousPage || got.PageInfo.HasNextPage {
 		t.Fatalf("unexpected second page: %+v", got)
 	}
 	var single struct {
 		TraceRequest *struct {
-			ID   string
-			Hops []struct{ ID string }
+			ID        string
+			CostTotal *float64
+			Hops      []struct{ ID string }
 		}
 	}
-	graphQLClient(r).MustPost(`query($id: TraceRequestID!) { traceRequest(requestID: $id) { id hops { id } } }`, &single, client.Var("id", want.first))
+	graphQLClient(r).MustPost(`query($id: TraceRequestID!) { traceRequest(requestID: $id) { id costTotal hops { id } } }`, &single, client.Var("id", want.first))
 	if single.TraceRequest == nil || single.TraceRequest.ID != want.first || len(single.TraceRequest.Hops) != 2 {
 		t.Fatalf("unexpected individual request: %+v", single.TraceRequest)
+	}
+	if single.TraceRequest.CostTotal == nil || *single.TraceRequest.CostTotal != 0.25 {
+		t.Fatalf("unexpected request cost: %+v", single.TraceRequest)
 	}
 	var byConversation struct{ TraceRequest *struct{ ID string } }
 	graphQLClient(r).MustPost(`query($trace: TraceID!, $id: String!) { traceRequest(traceID: $trace, conversationRequestID: $id) { id } }`, &byConversation, client.Var("trace", want.trace), client.Var("id", "crq_second"))
