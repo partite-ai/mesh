@@ -64,6 +64,20 @@ LEFT JOIN trace_message m ON m.hop_id = h.id
 WHERE r.trace_id = :trace_id AND r.id IN (:request_ids!)
 GROUP BY r.id, r.created_at;
 
+-- name: FindRequestCosts
+SELECT r.id AS request_id,
+       SUM(CASE WHEN mt.cost_total >= -1.7976931348623157e308
+                     AND mt.cost_total <= 1.7976931348623157e308
+                THEN mt.cost_total ELSE NULL END) AS cost_total
+FROM trace_request r
+LEFT JOIN trace_hop h ON h.trace_request_id = r.id
+LEFT JOIN trace_message m ON m.hop_id = h.id
+LEFT JOIN trace_model mt ON mt.id = (
+  SELECT MAX(mt2.id) FROM trace_model mt2 WHERE mt2.trace_message_id = m.id
+)
+WHERE r.trace_id = :trace_id AND r.id IN (:request_ids!)
+GROUP BY r.id;
+
 -- name: FindByID
 SELECT 
     *

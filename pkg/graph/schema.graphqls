@@ -1376,6 +1376,7 @@ type TraceRequest
   status: RequestStatus
   statusData: SerializableValue
   durationMs: Float @goField(forceResolver: true)
+  costTotal: Float @goField(forceResolver: true)
   hops: [TraceHop!]!
 }
 
@@ -1387,6 +1388,7 @@ type TraceRequestSummary {
   statusData: SerializableValue
   index: Int!
   durationMs: Float
+  costTotal: Float
 }
 
 type TraceRequestSummaryEdge {

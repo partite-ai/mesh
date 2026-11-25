@@ -1756,6 +1756,7 @@ type ComplexityRoot struct {
 
 	TraceRequest struct {
 		ConversationRequestID func(childComplexity int) int
+		CostTotal             func(childComplexity int) int
 		CreatedAt             func(childComplexity int) int
 		DurationMs            func(childComplexity int) int
 		Hops                  func(childComplexity int) int
@@ -1766,6 +1767,7 @@ type ComplexityRoot struct {
 
 	TraceRequestSummary struct {
 		ConversationRequestID func(childComplexity int) int
+		CostTotal             func(childComplexity int) int
 		CreatedAt             func(childComplexity int) int
 		DurationMs            func(childComplexity int) int
 		ID                    func(childComplexity int) int
@@ -10554,6 +10556,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceRequest.ConversationRequestID(childComplexity), true
 
+	case "TraceRequest.costTotal":
+		if e.ComplexityRoot.TraceRequest.CostTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequest.CostTotal(childComplexity), true
+
 	case "TraceRequest.createdAt":
 		if e.ComplexityRoot.TraceRequest.CreatedAt == nil {
 			break
@@ -10602,6 +10611,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TraceRequestSummary.ConversationRequestID(childComplexity), true
+
+	case "TraceRequestSummary.costTotal":
+		if e.ComplexityRoot.TraceRequestSummary.CostTotal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.CostTotal(childComplexity), true
 
 	case "TraceRequestSummary.createdAt":
 		if e.ComplexityRoot.TraceRequestSummary.CreatedAt == nil {
@@ -12706,6 +12722,7 @@ type TraceRequest
   status: RequestStatus
   statusData: SerializableValue
   durationMs: Float @goField(forceResolver: true)
+  costTotal: Float @goField(forceResolver: true)
   hops: [TraceHop!]!
 }
 
@@ -12717,6 +12734,7 @@ type TraceRequestSummary {
   statusData: SerializableValue
   index: Int!
   durationMs: Float
+  costTotal: Float
 }
 
 type TraceRequestSummaryEdge {
@@ -20156,6 +20174,8 @@ func (ec *executionContext) childFields_TraceRequest(ctx context.Context, field 
 		return ec.fieldContext_TraceRequest_statusData(ctx, field)
 	case "durationMs":
 		return ec.fieldContext_TraceRequest_durationMs(ctx, field)
+	case "costTotal":
+		return ec.fieldContext_TraceRequest_costTotal(ctx, field)
 	case "hops":
 		return ec.fieldContext_TraceRequest_hops(ctx, field)
 	}
@@ -20178,6 +20198,8 @@ func (ec *executionContext) childFields_TraceRequestSummary(ctx context.Context,
 		return ec.fieldContext_TraceRequestSummary_index(ctx, field)
 	case "durationMs":
 		return ec.fieldContext_TraceRequestSummary_durationMs(ctx, field)
+	case "costTotal":
+		return ec.fieldContext_TraceRequestSummary_costTotal(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TraceRequestSummary", field.Name)
 }

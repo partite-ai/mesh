@@ -2235,6 +2235,7 @@ type TraceRequestSummary struct {
 	StatusData            serializable.Value                  `json:"statusData,omitempty"`
 	Index                 int                                 `json:"index"`
 	DurationMs            *float64                            `json:"durationMs,omitempty"`
+	CostTotal             *float64                            `json:"costTotal,omitempty"`
 }
 
 type TraceRequestSummaryConnection struct {

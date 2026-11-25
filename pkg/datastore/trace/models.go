@@ -138,12 +138,19 @@ type traceRequestQueries interface {
 	FindRequestByIndex(ctx context.Context, traceID TraceID, requestIndex int) (*TraceRequest, error)
 	FindRequestByScopedConversationID(ctx context.Context, traceID TraceID, conversationRequestID conversation.RequestID) (*TraceRequest, error)
 	FindRequestDurations(ctx context.Context, traceID TraceID, params *TraceRequestLookupParams) ([]TraceRequestDurationRow, error)
+	FindRequestCosts(ctx context.Context, traceID TraceID, params *TraceRequestLookupParams) ([]TraceRequestCostRow, error)
 	FindTraceRequestsByConversationRequestIDs(ctx context.Context, params *TraceRequestLookupParams) ([]TraceRequestSnapshotRow, error)
 	CreateTraceRequest(ctx context.Context, params *TraceRequestCreateParams) (*TraceRequest, error)
 	FindByConversationRequestID(ctx context.Context, conversationRequestID conversation.RequestID) (*TraceRequest, error)
 	FindByID(ctx context.Context, id TraceRequestID) (*TraceRequest, error)
 	FindByTraceID(ctx context.Context, traceID TraceID) ([]*TraceRequest, error)
 	SetTraceRequestStatus(ctx context.Context, conversationRequestID conversation.RequestID, status optional.Optional[TraceRequestStatus], statusData serializable.Value) error
+}
+
+// TraceRequestCostRow holds the recorded cost of one request, if any.
+type TraceRequestCostRow struct {
+	RequestID TraceRequestID
+	CostTotal optional.Optional[float64]
 }
 
 // TraceHop represents a step in the processing of a request
