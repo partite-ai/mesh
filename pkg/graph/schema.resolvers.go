@@ -6928,8 +6928,14 @@ func (r *traceRequestResolver) DurationMs(ctx context.Context, obj *model.TraceR
 
 // CostTotal is the resolver for the costTotal field.
 func (r *traceRequestResolver) CostTotal(ctx context.Context, obj *model.TraceRequest) (*float64, error) {
-	costs, err := r.traceRequestCosts(ctx, obj.TraceID, []*trace.TraceRequest{obj.TraceRequest})
+	costs, _, err := r.traceRequestUsage(ctx, obj.TraceID, []*trace.TraceRequest{obj.TraceRequest})
 	return costs[obj.ID], err
+}
+
+// Tokens is the resolver for the tokens field.
+func (r *traceRequestResolver) Tokens(ctx context.Context, obj *model.TraceRequest) (*model.Tokens, error) {
+	_, tokens, err := r.traceRequestUsage(ctx, obj.TraceID, []*trace.TraceRequest{obj.TraceRequest})
+	return tokens[obj.ID], err
 }
 
 // Mesh is the resolver for the mesh field.

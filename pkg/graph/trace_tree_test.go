@@ -76,8 +76,16 @@ func TestTraceRequestDetails(t *testing.T) {
 		}
 		modelTrace, err := r.modelTraceQueries.CreateTraceModel(ctx, &trace.TraceModelCreateParams{
 			TraceMessageID: agent.ID, ProviderType: 1, TimeStart: time.Now(), TimeEnd: time.Now(), ModelName: optional.Of("model"),
-			CreatedAt: time.Now(), CostTotal: optional.Of(0.25),
+			CreatedAt: time.Now(), CostTotal: optional.Of(0.25), TokensIn: optional.Of(12), TokensOut: optional.Of(4), TokensUncachedIn: optional.Of(7), TokensCacheRead: optional.Of(5), TokensCacheWrite: optional.Of(0), TokensReasoning: optional.Of(2),
 		})
+		if err != nil {
+			return struct{}{}, err
+		}
+		extra, err := r.messageQueries.CreateTraceMessage(ctx, &trace.TraceMessageCreateParams{HopID: firstHop.ID, MessageRole: trace.AgentRole, MessageParts: parts, CreatedAt: time.Now()})
+		if err != nil {
+			return struct{}{}, err
+		}
+		_, err = r.modelTraceQueries.CreateTraceModel(ctx, &trace.TraceModelCreateParams{TraceMessageID: extra.ID, ProviderType: 1, TimeStart: time.Now(), TimeEnd: time.Now(), CreatedAt: time.Now(), TokensIn: optional.Of(3), TokensOut: optional.Of(1)})
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -93,6 +101,7 @@ func TestTraceRequestDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	type tokenCounts struct{ Input, Output, Total, Uncached, CacheRead, CacheWrite, Reasoning *int }
 	type requestDetails struct {
 		ID         string
 		Status     *string
@@ -135,6 +144,7 @@ func TestTraceRequestDetails(t *testing.T) {
 						Index      int
 						DurationMs *float64
 						CostTotal  *float64
+						Tokens     *tokenCounts
 					}
 					Cursor string
 				}
@@ -146,7 +156,7 @@ func TestTraceRequestDetails(t *testing.T) {
 		}
 	}
 	graphQLClient(r).MustPost(`query($id: TraceID!) {
-		trace(id: $id) { costTotal requestSummaries(first: 1) { totalCount edges { node { id index durationMs costTotal } cursor } pageInfo { hasNextPage endCursor } } }
+		trace(id: $id) { costTotal requestSummaries(first: 1) { totalCount edges { node { id index durationMs costTotal tokens { input output total uncached cacheRead cacheWrite reasoning } } cursor } pageInfo { hasNextPage endCursor } } }
 	}`, &summary, client.Var("id", want.trace))
 	page := summary.Trace.RequestSummaries
 	if page.TotalCount != 2 || len(page.Edges) != 1 || page.Edges[0].Node.ID != want.first || page.Edges[0].Node.Index != 0 || !page.PageInfo.HasNextPage || page.Edges[0].Node.DurationMs == nil {
@@ -158,6 +168,10 @@ func TestTraceRequestDetails(t *testing.T) {
 	if page.Edges[0].Node.CostTotal == nil || *page.Edges[0].Node.CostTotal != 0.25 {
 		t.Fatalf("unexpected summary cost: %v", page.Edges[0].Node.CostTotal)
 	}
+	tokens := page.Edges[0].Node.Tokens
+	if tokens == nil || tokens.Input == nil || *tokens.Input != 15 || tokens.Output == nil || *tokens.Output != 5 || tokens.Total != nil || tokens.Uncached == nil || *tokens.Uncached != 7 || tokens.CacheRead == nil || *tokens.CacheRead != 5 || tokens.CacheWrite == nil || *tokens.CacheWrite != 0 || tokens.Reasoning == nil || *tokens.Reasoning != 2 {
+		t.Fatalf("unexpected summary tokens: %+v", tokens)
+	}
 	var secondPage struct {
 		Trace struct {
 			RequestSummaries struct {
@@ -166,6 +180,7 @@ func TestTraceRequestDetails(t *testing.T) {
 						ID        string
 						Index     int
 						CostTotal *float64
+						Tokens    *tokenCounts
 					}
 				}
 				PageInfo struct {
@@ -175,20 +190,24 @@ func TestTraceRequestDetails(t *testing.T) {
 			}
 		}
 	}
-	graphQLClient(r).MustPost(`query($id: TraceID!, $after: String) { trace(id: $id) { requestSummaries(first: 1, after: $after) { edges { node { id index costTotal } } pageInfo { hasPreviousPage hasNextPage } } } }`, &secondPage, client.Var("id", want.trace), client.Var("after", page.Edges[0].Cursor))
-	if got := secondPage.Trace.RequestSummaries; len(got.Edges) != 1 || got.Edges[0].Node.ID != want.second || got.Edges[0].Node.Index != 1 || got.Edges[0].Node.CostTotal != nil || !got.PageInfo.HasPreviousPage || got.PageInfo.HasNextPage {
+	graphQLClient(r).MustPost(`query($id: TraceID!, $after: String) { trace(id: $id) { requestSummaries(first: 1, after: $after) { edges { node { id index costTotal tokens { input } } } pageInfo { hasPreviousPage hasNextPage } } } }`, &secondPage, client.Var("id", want.trace), client.Var("after", page.Edges[0].Cursor))
+	if got := secondPage.Trace.RequestSummaries; len(got.Edges) != 1 || got.Edges[0].Node.ID != want.second || got.Edges[0].Node.Index != 1 || got.Edges[0].Node.CostTotal != nil || got.Edges[0].Node.Tokens != nil || !got.PageInfo.HasPreviousPage || got.PageInfo.HasNextPage {
 		t.Fatalf("unexpected second page: %+v", got)
 	}
 	var single struct {
 		TraceRequest *struct {
 			ID        string
 			CostTotal *float64
+			Tokens    *tokenCounts
 			Hops      []struct{ ID string }
 		}
 	}
-	graphQLClient(r).MustPost(`query($id: TraceRequestID!) { traceRequest(requestID: $id) { id costTotal hops { id } } }`, &single, client.Var("id", want.first))
+	graphQLClient(r).MustPost(`query($id: TraceRequestID!) { traceRequest(requestID: $id) { id costTotal tokens { input output total uncached cacheRead cacheWrite reasoning } hops { id } } }`, &single, client.Var("id", want.first))
 	if single.TraceRequest == nil || single.TraceRequest.ID != want.first || len(single.TraceRequest.Hops) != 2 {
 		t.Fatalf("unexpected individual request: %+v", single.TraceRequest)
+	}
+	if single.TraceRequest.Tokens == nil || single.TraceRequest.Tokens.Input == nil || *single.TraceRequest.Tokens.Input != 15 || single.TraceRequest.Tokens.Total != nil {
+		t.Fatalf("unexpected request tokens: %+v", single.TraceRequest.Tokens)
 	}
 	if single.TraceRequest.CostTotal == nil || *single.TraceRequest.CostTotal != 0.25 {
 		t.Fatalf("unexpected request cost: %+v", single.TraceRequest)
@@ -238,7 +257,7 @@ func TestTraceRequestDetails(t *testing.T) {
 		t.Errorf("the second hop has %d messages, want none", len(hops[1].Messages))
 	}
 	messages := hops[0].Messages
-	if len(messages) != 2 || messages[0].ID != want.userMessage || messages[1].ID != want.agentMessage {
+	if len(messages) != 3 || messages[0].ID != want.userMessage || messages[1].ID != want.agentMessage {
 		t.Fatalf("messages = %+v, want the user and agent messages in order", messages)
 	}
 	if messages[0].ModelTrace != nil {

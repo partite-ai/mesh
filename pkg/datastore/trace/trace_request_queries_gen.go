@@ -815,7 +815,11 @@ func (q *generatedTraceRequestQueries) FindRequestCosts(ctx context.Context, tra
 	sqlText__ += "SELECT r.id AS request_id, "
 	sqlText__ += "SUM(CASE WHEN mt.cost_total >= -1.7976931348623157e308 "
 	sqlText__ += "AND mt.cost_total <= 1.7976931348623157e308 "
-	sqlText__ += "THEN mt.cost_total ELSE NULL END) AS cost_total "
+	sqlText__ += "THEN mt.cost_total ELSE NULL END) AS cost_total, "
+	sqlText__ += "SUM(mt.tokens_in) AS tokens_in, SUM(mt.tokens_out) AS tokens_out, "
+	sqlText__ += "SUM(mt.tokens_total) AS tokens_total, SUM(mt.tokens_uncached_in) AS tokens_uncached_in, "
+	sqlText__ += "SUM(mt.tokens_cache_read) AS tokens_cache_read, SUM(mt.tokens_cache_write) AS tokens_cache_write, "
+	sqlText__ += "SUM(mt.tokens_reasoning) AS tokens_reasoning "
 	sqlText__ += "FROM trace_request r "
 	sqlText__ += "LEFT JOIN trace_hop h ON h.trace_request_id = r.id "
 	sqlText__ += "LEFT JOIN trace_message m ON m.hop_id = h.id "
@@ -862,6 +866,34 @@ func (q *generatedTraceRequestQueries) FindRequestCosts(ctx context.Context, tra
 			return basicScanner{dest: dst__}
 		})
 
+		cvt__2 := converters.OptionalScanner(&result__.TokensIn, func(dst__ *int) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__3 := converters.OptionalScanner(&result__.TokensOut, func(dst__ *int) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__4 := converters.OptionalScanner(&result__.TokensTotal, func(dst__ *int) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__5 := converters.OptionalScanner(&result__.TokensUncachedIn, func(dst__ *int) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__6 := converters.OptionalScanner(&result__.TokensCacheRead, func(dst__ *int) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__7 := converters.OptionalScanner(&result__.TokensCacheWrite, func(dst__ *int) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
+		cvt__8 := converters.OptionalScanner(&result__.TokensReasoning, func(dst__ *int) sql.Scanner {
+			return basicScanner{dest: dst__}
+		})
+
 		for i__, colName__ := range cols__ {
 			switch colName__ {
 
@@ -870,6 +902,27 @@ func (q *generatedTraceRequestQueries) FindRequestCosts(ctx context.Context, tra
 
 			case "cost_total":
 				targets__[i__] = cvt__1
+
+			case "tokens_in":
+				targets__[i__] = cvt__2
+
+			case "tokens_out":
+				targets__[i__] = cvt__3
+
+			case "tokens_total":
+				targets__[i__] = cvt__4
+
+			case "tokens_uncached_in":
+				targets__[i__] = cvt__5
+
+			case "tokens_cache_read":
+				targets__[i__] = cvt__6
+
+			case "tokens_cache_write":
+				targets__[i__] = cvt__7
+
+			case "tokens_reasoning":
+				targets__[i__] = cvt__8
 
 			default:
 				if !strings.HasPrefix(colName__, "$$") {

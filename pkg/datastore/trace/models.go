@@ -149,8 +149,15 @@ type traceRequestQueries interface {
 
 // TraceRequestCostRow holds the recorded cost of one request, if any.
 type TraceRequestCostRow struct {
-	RequestID TraceRequestID
-	CostTotal optional.Optional[float64]
+	RequestID        TraceRequestID
+	CostTotal        optional.Optional[float64]
+	TokensIn         optional.Optional[int]
+	TokensOut        optional.Optional[int]
+	TokensTotal      optional.Optional[int]
+	TokensUncachedIn optional.Optional[int]
+	TokensCacheRead  optional.Optional[int]
+	TokensCacheWrite optional.Optional[int]
+	TokensReasoning  optional.Optional[int]
 }
 
 // TraceHop represents a step in the processing of a request
