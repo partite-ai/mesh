@@ -2163,6 +2163,17 @@ type SkillSourceFile struct {
 	ContentUpload graphql.Omittable[*string] `json:"contentUpload,omitempty"`
 }
 
+// Recorded token counts. Each field sums available model-call values; null means none were recorded.
+type Tokens struct {
+	Input      *int `json:"input,omitempty"`
+	Output     *int `json:"output,omitempty"`
+	Total      *int `json:"total,omitempty"`
+	Uncached   *int `json:"uncached,omitempty"`
+	CacheRead  *int `json:"cacheRead,omitempty"`
+	CacheWrite *int `json:"cacheWrite,omitempty"`
+	Reasoning  *int `json:"reasoning,omitempty"`
+}
+
 type ToolDefinitionPart struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -2236,6 +2247,7 @@ type TraceRequestSummary struct {
 	Index                 int                                 `json:"index"`
 	DurationMs            *float64                            `json:"durationMs,omitempty"`
 	CostTotal             *float64                            `json:"costTotal,omitempty"`
+	Tokens                *Tokens                             `json:"tokens,omitempty"`
 }
 
 type TraceRequestSummaryConnection struct {

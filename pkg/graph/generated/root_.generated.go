@@ -1659,6 +1659,16 @@ type ComplexityRoot struct {
 		Size        func(childComplexity int) int
 	}
 
+	Tokens struct {
+		CacheRead  func(childComplexity int) int
+		CacheWrite func(childComplexity int) int
+		Input      func(childComplexity int) int
+		Output     func(childComplexity int) int
+		Reasoning  func(childComplexity int) int
+		Total      func(childComplexity int) int
+		Uncached   func(childComplexity int) int
+	}
+
 	ToolDefinitionPart struct {
 		Description func(childComplexity int) int
 		Name        func(childComplexity int) int
@@ -1763,6 +1773,7 @@ type ComplexityRoot struct {
 		ID                    func(childComplexity int) int
 		Status                func(childComplexity int) int
 		StatusData            func(childComplexity int) int
+		Tokens                func(childComplexity int) int
 	}
 
 	TraceRequestSummary struct {
@@ -1774,6 +1785,7 @@ type ComplexityRoot struct {
 		Index                 func(childComplexity int) int
 		Status                func(childComplexity int) int
 		StatusData            func(childComplexity int) int
+		Tokens                func(childComplexity int) int
 	}
 
 	TraceRequestSummaryConnection struct {
@@ -10089,6 +10101,55 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SkillFile.Size(childComplexity), true
 
+	case "Tokens.cacheRead":
+		if e.ComplexityRoot.Tokens.CacheRead == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tokens.CacheRead(childComplexity), true
+
+	case "Tokens.cacheWrite":
+		if e.ComplexityRoot.Tokens.CacheWrite == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tokens.CacheWrite(childComplexity), true
+
+	case "Tokens.input":
+		if e.ComplexityRoot.Tokens.Input == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tokens.Input(childComplexity), true
+
+	case "Tokens.output":
+		if e.ComplexityRoot.Tokens.Output == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tokens.Output(childComplexity), true
+
+	case "Tokens.reasoning":
+		if e.ComplexityRoot.Tokens.Reasoning == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tokens.Reasoning(childComplexity), true
+
+	case "Tokens.total":
+		if e.ComplexityRoot.Tokens.Total == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tokens.Total(childComplexity), true
+
+	case "Tokens.uncached":
+		if e.ComplexityRoot.Tokens.Uncached == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tokens.Uncached(childComplexity), true
+
 	case "ToolDefinitionPart.description":
 		if e.ComplexityRoot.ToolDefinitionPart.Description == nil {
 			break
@@ -10605,6 +10666,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.TraceRequest.StatusData(childComplexity), true
 
+	case "TraceRequest.tokens":
+		if e.ComplexityRoot.TraceRequest.Tokens == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequest.Tokens(childComplexity), true
+
 	case "TraceRequestSummary.conversationRequestID":
 		if e.ComplexityRoot.TraceRequestSummary.ConversationRequestID == nil {
 			break
@@ -10660,6 +10728,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TraceRequestSummary.StatusData(childComplexity), true
+
+	case "TraceRequestSummary.tokens":
+		if e.ComplexityRoot.TraceRequestSummary.Tokens == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TraceRequestSummary.Tokens(childComplexity), true
 
 	case "TraceRequestSummaryConnection.edges":
 		if e.ComplexityRoot.TraceRequestSummaryConnection.Edges == nil {
@@ -12714,6 +12789,17 @@ type TraceHop
   messages: [TraceMessage!]!
 }
 
+"Recorded token counts. Each field sums available model-call values; null means none were recorded."
+type Tokens {
+  input: Int
+  output: Int
+  total: Int
+  uncached: Int
+  cacheRead: Int
+  cacheWrite: Int
+  reasoning: Int
+}
+
 type TraceRequest
   @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.TraceRequest") {
   id: TraceRequestID!
@@ -12723,6 +12809,7 @@ type TraceRequest
   statusData: SerializableValue
   durationMs: Float @goField(forceResolver: true)
   costTotal: Float @goField(forceResolver: true)
+  tokens: Tokens @goField(forceResolver: true)
   hops: [TraceHop!]!
 }
 
@@ -12735,6 +12822,7 @@ type TraceRequestSummary {
   index: Int!
   durationMs: Float
   costTotal: Float
+  tokens: Tokens
 }
 
 type TraceRequestSummaryEdge {
@@ -19970,6 +20058,26 @@ func (ec *executionContext) childFields_SkillFile(ctx context.Context, field gra
 	return nil, fmt.Errorf("no field named %q was found under type SkillFile", field.Name)
 }
 
+func (ec *executionContext) childFields_Tokens(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "input":
+		return ec.fieldContext_Tokens_input(ctx, field)
+	case "output":
+		return ec.fieldContext_Tokens_output(ctx, field)
+	case "total":
+		return ec.fieldContext_Tokens_total(ctx, field)
+	case "uncached":
+		return ec.fieldContext_Tokens_uncached(ctx, field)
+	case "cacheRead":
+		return ec.fieldContext_Tokens_cacheRead(ctx, field)
+	case "cacheWrite":
+		return ec.fieldContext_Tokens_cacheWrite(ctx, field)
+	case "reasoning":
+		return ec.fieldContext_Tokens_reasoning(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Tokens", field.Name)
+}
+
 func (ec *executionContext) childFields_ToolDefinitionPart(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "name":
@@ -20176,6 +20284,8 @@ func (ec *executionContext) childFields_TraceRequest(ctx context.Context, field 
 		return ec.fieldContext_TraceRequest_durationMs(ctx, field)
 	case "costTotal":
 		return ec.fieldContext_TraceRequest_costTotal(ctx, field)
+	case "tokens":
+		return ec.fieldContext_TraceRequest_tokens(ctx, field)
 	case "hops":
 		return ec.fieldContext_TraceRequest_hops(ctx, field)
 	}
@@ -20200,6 +20310,8 @@ func (ec *executionContext) childFields_TraceRequestSummary(ctx context.Context,
 		return ec.fieldContext_TraceRequestSummary_durationMs(ctx, field)
 	case "costTotal":
 		return ec.fieldContext_TraceRequestSummary_costTotal(ctx, field)
+	case "tokens":
+		return ec.fieldContext_TraceRequestSummary_tokens(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TraceRequestSummary", field.Name)
 }

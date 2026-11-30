@@ -68,7 +68,11 @@ GROUP BY r.id, r.created_at;
 SELECT r.id AS request_id,
        SUM(CASE WHEN mt.cost_total >= -1.7976931348623157e308
                      AND mt.cost_total <= 1.7976931348623157e308
-                THEN mt.cost_total ELSE NULL END) AS cost_total
+                THEN mt.cost_total ELSE NULL END) AS cost_total,
+       SUM(mt.tokens_in) AS tokens_in, SUM(mt.tokens_out) AS tokens_out,
+       SUM(mt.tokens_total) AS tokens_total, SUM(mt.tokens_uncached_in) AS tokens_uncached_in,
+       SUM(mt.tokens_cache_read) AS tokens_cache_read, SUM(mt.tokens_cache_write) AS tokens_cache_write,
+       SUM(mt.tokens_reasoning) AS tokens_reasoning
 FROM trace_request r
 LEFT JOIN trace_hop h ON h.trace_request_id = r.id
 LEFT JOIN trace_message m ON m.hop_id = h.id

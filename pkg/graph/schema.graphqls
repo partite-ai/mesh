@@ -1368,6 +1368,17 @@ type TraceHop
   messages: [TraceMessage!]!
 }
 
+"Recorded token counts. Each field sums available model-call values; null means none were recorded."
+type Tokens {
+  input: Int
+  output: Int
+  total: Int
+  uncached: Int
+  cacheRead: Int
+  cacheWrite: Int
+  reasoning: Int
+}
+
 type TraceRequest
   @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.TraceRequest") {
   id: TraceRequestID!
@@ -1377,6 +1388,7 @@ type TraceRequest
   statusData: SerializableValue
   durationMs: Float @goField(forceResolver: true)
   costTotal: Float @goField(forceResolver: true)
+  tokens: Tokens @goField(forceResolver: true)
   hops: [TraceHop!]!
 }
 
@@ -1389,6 +1401,7 @@ type TraceRequestSummary {
   index: Int!
   durationMs: Float
   costTotal: Float
+  tokens: Tokens
 }
 
 type TraceRequestSummaryEdge {
