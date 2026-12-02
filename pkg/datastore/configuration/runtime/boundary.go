@@ -115,7 +115,6 @@ func (s *BoundarySource) StoredBoundaryTarget(ctx context.Context, meshVersionID
 		Tags:         boundary.TagMap(mesh.Tags),
 		Version:      version.Ordinal,
 		VersionLabel: version.Label.Value(),
-		Draft:        version.IsDraft,
 	}}
 
 	if routeID != "" {

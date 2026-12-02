@@ -96,12 +96,12 @@ type conversationMesh struct {
 	ID           optional.Optional[string] `json:"id"`
 	Version      optional.Optional[int]    `json:"version"`
 	VersionLabel optional.Optional[string] `json:"version_label"`
-	Draft        optional.Optional[bool]   `json:"draft"`
+	Latest       optional.Optional[bool]   `json:"latest"`
 }
 
 // target returns the mesh version or route the conversation runs on. A mesh
-// names exactly one of version, version_label and draft, so the draft is
-// never used by accident; a route picks its own version.
+// names exactly one of version, version_label and latest, so the latest
+// version is never used by accident; a route picks its own version.
 func (b *createConversationBody) target() (optional.Optional[mesh.ID], optional.Optional[int], optional.Optional[string], optional.Optional[mesh.RouteID], response) {
 	var meshID optional.Optional[mesh.ID]
 	var ordinal optional.Optional[int]
@@ -120,13 +120,13 @@ func (b *createConversationBody) target() (optional.Optional[mesh.ID], optional.
 		return meshID, ordinal, label, routeID, parameterErrorResponse{"mesh.id", "mesh.id is required"}
 	}
 	versionsNamed := 0
-	for _, named := range []bool{m.Version.IsSet(), m.VersionLabel.IsSet(), m.Draft.IsSet()} {
+	for _, named := range []bool{m.Version.IsSet(), m.VersionLabel.IsSet(), m.Latest.IsSet()} {
 		if named {
 			versionsNamed++
 		}
 	}
 	if versionsNamed != 1 {
-		return meshID, ordinal, label, routeID, parameterErrorResponse{"mesh", "name exactly one of mesh.version, mesh.version_label and mesh.draft"}
+		return meshID, ordinal, label, routeID, parameterErrorResponse{"mesh", "name exactly one of mesh.version, mesh.version_label and mesh.latest"}
 	}
 	meshID = optional.Of(mesh.ID(m.ID.Value()))
 	switch {
@@ -134,8 +134,8 @@ func (b *createConversationBody) target() (optional.Optional[mesh.ID], optional.
 		ordinal = optional.Of(m.Version.Value())
 	case m.VersionLabel.HasValue():
 		label = optional.Of(m.VersionLabel.Value())
-	case !m.Draft.HasValue() || !m.Draft.Value():
-		return meshID, ordinal, label, routeID, parameterErrorResponse{"mesh.draft", "mesh.draft must be true when given"}
+	case !m.Latest.HasValue() || !m.Latest.Value():
+		return meshID, ordinal, label, routeID, parameterErrorResponse{"mesh.latest", "mesh.latest must be true when given"}
 	}
 	return meshID, ordinal, label, routeID, nil
 }

@@ -8,7 +8,7 @@ func (q MeshQueries) CreateMesh(ctx context.Context, params *MeshCreateParams) (
 		return nil, err
 	}
 
-	// Create the initial draft mesh version
+	// A mesh always has a version, so it is created with its first one.
 	err = q.createInitialMeshVersion(ctx, mesh.ID, params.ModelSetID)
 	if err != nil {
 		return nil, err

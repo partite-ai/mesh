@@ -24,7 +24,7 @@ func anyMap() *serializable.TMap {
 	return &serializable.TMap{AdditionalProperties: optional.Of(true)}
 }
 
-// StoreSupportMesh stores a support mesh in db and returns its draft
+// StoreSupportMesh stores a support mesh in db and returns its latest
 // version. ctx must hold a transaction that can write.
 //
 // The mesh has an input to a triage agent, a link from triage to a billing
@@ -163,7 +163,7 @@ func StoreSupportMesh(t *testing.T, ctx context.Context, db *tx.DB) *configurati
 	})
 	check(err)
 
-	meshVersion, err := configuration.NewMeshVersionQueries(db).GetDraftMeshVersion(ctx, supportMesh.ID)
+	meshVersion, err := configuration.NewMeshVersionQueries(db).GetLatestMeshVersion(ctx, supportMesh.ID)
 	check(err)
 	support, err := configuration.NewInputQueries(db).CreateInput(ctx, meshVersion.ID, "support", triageVersion.ID)
 	check(err)

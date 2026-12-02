@@ -150,7 +150,7 @@ func TestEachRequestOnARoutePicksItsOwnVersion(t *testing.T) {
 		case "/meshversion":
 			version := r.URL.Query().Get("mesh_version_id")
 			if version == "" && r.URL.Query().Get("mesh_id") == "mesh_1" {
-				version = "mver_draft"
+				version = "mver_latest"
 			}
 			_ = json.NewEncoder(w).Encode(remotestore.MeshVersionInfo{MeshID: "mesh_1", MeshVersionID: version})
 		default:
@@ -177,8 +177,8 @@ func TestEachRequestOnARoutePicksItsOwnVersion(t *testing.T) {
 		served[version]++
 	}
 
-	if served["mver_a"] == 0 || served["mver_draft"] == 0 {
-		t.Errorf("requests were served by %v, want both mver_a and the draft", served)
+	if served["mver_a"] == 0 || served["mver_latest"] == 0 {
+		t.Errorf("requests were served by %v, want both mver_a and the latest version", served)
 	}
 	if served["mver_unserved"] != 0 {
 		t.Errorf("a segment of weight zero served %d requests", served["mver_unserved"])

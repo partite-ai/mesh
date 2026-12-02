@@ -703,7 +703,7 @@ components:
     ConversationMesh:
       description: >
         The mesh a conversation runs on, and which of its versions: exactly one of `version`,
-        `version_label` and `draft: true`, so the draft is never used by accident.
+        `version_label` and `latest: true`, so the latest version is never used by accident.
       type: object
       additionalProperties: false
       required: [id]
@@ -716,8 +716,8 @@ components:
         version_label:
           description: The label of the mesh version.
           type: string
-        draft:
-          description: Use the mesh's draft. Must be `true` when given.
+        latest:
+          description: Use the mesh's latest version. Must be `true` when given.
           type: boolean
           const: true
     CreateConversationMultipart:

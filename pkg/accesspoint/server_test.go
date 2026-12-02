@@ -180,10 +180,10 @@ func TestAPIWithoutAUsableTokenIsChallenged(t *testing.T) {
 		{"bad token", "Bearer nonsense", `error="invalid_token"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/draft", tc.authorization, "")
+			w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/latest", tc.authorization, "")
 			challenge := w.Header().Get("WWW-Authenticate")
 			if w.Code != http.StatusUnauthorized ||
-				!strings.Contains(challenge, `resource_metadata="https://mesh.example/.well-known/oauth-protected-resource/access-points/capt_1/mcp/meshes/cmsh_1/draft"`) ||
+				!strings.Contains(challenge, `resource_metadata="https://mesh.example/.well-known/oauth-protected-resource/access-points/capt_1/mcp/meshes/cmsh_1/latest"`) ||
 				!strings.Contains(challenge, tc.wantError) {
 				t.Errorf("status %d, challenge %q", w.Code, challenge)
 			}
@@ -207,7 +207,7 @@ func TestATokenFromAnUnreachableIssuerIsUnavailable(t *testing.T) {
 	NewResourceServer(f.resolver, NewVerifier(&http.Client{Transport: stub}, credentials), recordingAPI(&f.api)).Register(f.mux)
 
 	token := issuerToken(t, private, map[string]any{"iss": "https://idp.example", "sub": "u1", "exp": time.Now().Add(time.Hour).Unix()})
-	w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/draft", "Bearer "+token, "")
+	w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/latest", "Bearer "+token, "")
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "60" || f.api != nil {
 		t.Errorf("status %d, Retry-After %q, API reached = %v", w.Code, w.Header().Get("Retry-After"), f.api != nil)
 	}
@@ -224,8 +224,8 @@ func TestAPIRequestsReachTheAPI(t *testing.T) {
 		wantRawPath string
 		wantQuery   url.Values
 	}{
-		{"mcp", http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/draft?x=1",
-			"/mcp/meshes/cmsh_1/draft", url.Values{"x": {"1"}}},
+		{"mcp", http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/latest?x=1",
+			"/mcp/meshes/cmsh_1/latest", url.Values{"x": {"1"}}},
 		{"conversation", http.MethodGet, "/access-points/capt_1/conversations/extid=t1",
 			"/conversations/extid=t1", url.Values{}},
 		{"escaped slash", http.MethodPost, "/access-points/capt_1/conversations/extid=a%2Fb/requests",
@@ -252,7 +252,7 @@ func TestAPIRequestsReachTheAPI(t *testing.T) {
 func TestOwnTokensCheckOnlyWhileTheAccessPointIssuesThem(t *testing.T) {
 	f := newHandlerFixture(t)
 	f.resolver.accessPoint.IssuesTokens = false
-	w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/draft", "Bearer "+f.token, "")
+	w := f.do(http.MethodPost, "/access-points/capt_1/mcp/meshes/cmsh_1/latest", "Bearer "+f.token, "")
 	if w.Code != http.StatusUnauthorized || f.api != nil {
 		t.Errorf("status %d, API reached = %v", w.Code, f.api != nil)
 	}
@@ -260,7 +260,7 @@ func TestOwnTokensCheckOnlyWhileTheAccessPointIssuesThem(t *testing.T) {
 
 func TestUnknownAccessPointIsNotFound(t *testing.T) {
 	f := newHandlerFixture(t)
-	w := f.do(http.MethodPost, "/access-points/capt_9/mcp/meshes/cmsh_1/draft", "Bearer "+f.token, "")
+	w := f.do(http.MethodPost, "/access-points/capt_9/mcp/meshes/cmsh_1/latest", "Bearer "+f.token, "")
 	if w.Code != http.StatusNotFound || f.api != nil {
 		t.Errorf("status %d", w.Code)
 	}
@@ -269,7 +269,7 @@ func TestUnknownAccessPointIsNotFound(t *testing.T) {
 func TestMetadata(t *testing.T) {
 	f := newHandlerFixture(t)
 
-	w := f.do(http.MethodGet, "/.well-known/oauth-protected-resource/access-points/capt_1/mcp/meshes/cmsh_1/draft", "", "")
+	w := f.do(http.MethodGet, "/.well-known/oauth-protected-resource/access-points/capt_1/mcp/meshes/cmsh_1/latest", "", "")
 	var resource struct {
 		Resource             string   `json:"resource"`
 		AuthorizationServers []string `json:"authorization_servers"`
@@ -277,7 +277,7 @@ func TestMetadata(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resource); err != nil {
 		t.Fatal(err)
 	}
-	if resource.Resource != "https://mesh.example/access-points/capt_1/mcp/meshes/cmsh_1/draft" ||
+	if resource.Resource != "https://mesh.example/access-points/capt_1/mcp/meshes/cmsh_1/latest" ||
 		strings.Join(resource.AuthorizationServers, " ") != "https://idp.example https://mesh.example/access-points/capt_1" {
 		t.Errorf("resource metadata = %+v", resource)
 	}

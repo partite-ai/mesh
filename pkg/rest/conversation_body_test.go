@@ -11,7 +11,7 @@ import (
 )
 
 // A route picks its own version; a mesh names exactly one of version,
-// version_label and draft, so the draft is never used by accident.
+// version_label and latest, so the latest version is never used by accident.
 func TestCreateConversationTarget(t *testing.T) {
 	for _, tc := range []struct {
 		body  string
@@ -20,12 +20,12 @@ func TestCreateConversationTarget(t *testing.T) {
 		{`{"route_id":"crte_1"}`, ""},
 		{`{"mesh":{"id":"cmsh_1","version":3}}`, ""},
 		{`{"mesh":{"id":"cmsh_1","version_label":"prod"}}`, ""},
-		{`{"mesh":{"id":"cmsh_1","draft":true}}`, ""},
+		{`{"mesh":{"id":"cmsh_1","latest":true}}`, ""},
 		{`{"mesh":{"id":"cmsh_1"}}`, "mesh"},
-		{`{"mesh":{"id":"cmsh_1","version":3,"draft":true}}`, "mesh"},
-		{`{"mesh":{"id":"cmsh_1","draft":false}}`, "mesh.draft"},
-		{`{"mesh":{"draft":true}}`, "mesh.id"},
-		{`{"mesh":{"id":"cmsh_1","draft":true},"route_id":"crte_1"}`, "mesh"},
+		{`{"mesh":{"id":"cmsh_1","version":3,"latest":true}}`, "mesh"},
+		{`{"mesh":{"id":"cmsh_1","latest":false}}`, "mesh.latest"},
+		{`{"mesh":{"latest":true}}`, "mesh.id"},
+		{`{"mesh":{"id":"cmsh_1","latest":true},"route_id":"crte_1"}`, "mesh"},
 		{`{}`, "mesh"},
 	} {
 		t.Run(tc.body, func(t *testing.T) {

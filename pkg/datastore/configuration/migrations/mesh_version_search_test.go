@@ -71,7 +71,7 @@ func TestNewMeshVersionsAreFoundBySearch(t *testing.T) {
 	}
 
 	addVersion(1, 41)
-	if err := Migrate(configuration, "sqlite", credentials, sealer); err != nil {
+	if _, err := p.UpTo(context.Background(), meshVersionsIndexed); err != nil {
 		t.Fatal(err)
 	}
 	addVersion(2, 42)

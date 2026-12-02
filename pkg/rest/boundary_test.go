@@ -87,12 +87,12 @@ func TestBoundaryRefusals(t *testing.T) {
 		wantRule   bool
 	}{
 		"no boundaries": {
-			body:       `{"mesh":{"id":"m1","draft":true}}`,
+			body:       `{"mesh":{"id":"m1","latest":true}}`,
 			wantStatus: http.StatusCreated,
 		},
 		"a deny rule": {
 			source:     fixedBoundaries{mesh: []*boundary.Boundary{noInternalTags}},
-			body:       `{"mesh":{"id":"m1","draft":true},"tags":[{"name":"internal.x","value":"1"}]}`,
+			body:       `{"mesh":{"id":"m1","latest":true},"tags":[{"name":"internal.x","value":"1"}]}`,
 			wantStatus: http.StatusForbidden,
 			wantDetail: "Tags starting with internal. are reserved.",
 			wantRule:   true,
@@ -100,20 +100,20 @@ func TestBoundaryRefusals(t *testing.T) {
 		"a deny rule through an access point": {
 			source:     fixedBoundaries{mesh: []*boundary.Boundary{noInternalTags}},
 			caller:     &boundary.Caller{Kind: boundary.CallerAccessPoint, AccessPointID: "ap1"},
-			body:       `{"mesh":{"id":"m1","draft":true},"tags":[{"name":"internal.x","value":"1"}]}`,
+			body:       `{"mesh":{"id":"m1","latest":true},"tags":[{"name":"internal.x","value":"1"}]}`,
 			wantStatus: http.StatusForbidden,
 			wantDetail: "Tags starting with internal. are reserved.",
 		},
 		"a rule with no message at the access point": {
 			source:     fixedBoundaries{accessPoint: []*boundary.Boundary{refuseAll}},
 			caller:     &boundary.Caller{Kind: boundary.CallerAccessPoint, AccessPointID: "ap1"},
-			body:       `{"mesh":{"id":"m1","draft":true}}`,
+			body:       `{"mesh":{"id":"m1","latest":true}}`,
 			wantStatus: http.StatusForbidden,
 			wantDetail: "a boundary does not allow this",
 		},
 		"access point boundaries don't apply to an API key": {
 			source:     fixedBoundaries{accessPoint: []*boundary.Boundary{refuseAll}},
-			body:       `{"mesh":{"id":"m1","draft":true}}`,
+			body:       `{"mesh":{"id":"m1","latest":true}}`,
 			wantStatus: http.StatusCreated,
 		},
 	} {
@@ -182,7 +182,7 @@ func TestARefusalIsKeptWhenTheClientLeaves(t *testing.T) {
 	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{mesh: []*boundary.Boundary{refuseAll}}, decisions)
 
 	ctx, leave := context.WithCancel(t.Context())
-	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","draft":true}}`)).WithContext(ctx)
+	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","latest":true}}`)).WithContext(ctx)
 	r.Header.Set("Content-Type", "application/json")
 	w := leavingClient{ResponseRecorder: httptest.NewRecorder(), leave: leave}
 	api.ServeHTTP(w, r)
@@ -239,7 +239,7 @@ func TestAConversationGetsTheTagsModificationsMake(t *testing.T) {
 	store, db := setupConversationStore(t)
 	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{accessPoint: []*boundary.Boundary{stamp}}, runtime.NewBoundaryDecisionStore(db))
 
-	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","draft":true},"tags":[{"name":"team","value":"support"},{"name":"topic","value":"billing"}]}`))
+	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","latest":true},"tags":[{"name":"team","value":"support"},{"name":"topic","value":"billing"}]}`))
 	r.Header.Set("Content-Type", "application/json")
 	r = r.WithContext(boundary.WithCaller(r.Context(), boundary.Caller{Kind: boundary.CallerAccessPoint, AccessPointID: "ap1", Claims: map[string]any{"team": "sales"}}))
 	w := httptest.NewRecorder()
@@ -275,7 +275,7 @@ func TestAStreamOfANewConversationWithNoInputMakesNothing(t *testing.T) {
 	store, db := setupConversationStore(t)
 	api := NewConversationAPI(db, oneMeshVersion{}, store, nil, fixedBoundaries{}, runtime.NewBoundaryDecisionStore(db))
 	post := func(accept string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","draft":true},"external_id":"thread-1"}`))
+		r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"m1","latest":true},"external_id":"thread-1"}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", accept)
 		w := httptest.NewRecorder()

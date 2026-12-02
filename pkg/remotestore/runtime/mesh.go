@@ -109,7 +109,7 @@ func (m *MeshProvider) ResolveMeshVersion(ctx context.Context, meshID optional.O
 }
 
 // referencedVersion fetches the mesh version a mesh ID with an ordinal, a
-// label or neither (the draft) names, or one picked from a route.
+// label or neither (the latest version) names, or one picked from a route.
 func (m *MeshProvider) referencedVersion(ctx context.Context, meshID optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeID optional.Optional[mesh.RouteID]) (*remotestore.MeshVersionInfo, error) {
 	query := make(url.Values)
 	if meshID.HasValue() {

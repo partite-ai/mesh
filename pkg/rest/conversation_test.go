@@ -47,7 +47,7 @@ func (meshesFromIDs) BuildMesh(*meshgraph.Graph) (*mesh.Mesh, error) {
 func TestStartOnAMeshIDThatDoesNotParse(t *testing.T) {
 	store, db := setupConversationStore(t)
 	api := NewConversationAPI(db, meshesFromIDs{}, store, nil, nil, nil)
-	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"nonsense","draft":true}}`))
+	r := httptest.NewRequest(http.MethodPost, "/conversations", strings.NewReader(`{"mesh":{"id":"nonsense","latest":true}}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, r)
@@ -97,7 +97,7 @@ func TestUploadedFilesAreRemoved(t *testing.T) {
 	api := NewConversationAPI(db, meshesFromIDs{}, store, nil, nil, nil)
 
 	for _, tc := range []struct{ path, params string }{
-		{"/conversations", `{"mesh":{"id":"nonsense","draft":true},"input":{"question":"hi"}}`},
+		{"/conversations", `{"mesh":{"id":"nonsense","latest":true},"input":{"question":"hi"}}`},
 		{"/conversations/nonsense/resources", `{}`},
 	} {
 		body, contentType := uploadOver(t, tc.params)

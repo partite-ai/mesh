@@ -150,6 +150,24 @@ func DBErrorTranslator(lookup func(tableName string) *modelg.ModelMetadata) mode
 					message: "The target agent version does not exist",
 					code:    400,
 				}
+			case "chk_mesh_version_immutable":
+				return &translatedError{
+					error:   err,
+					message: "A mesh version can't be changed once it is saved. Save a new version instead.",
+					code:    400,
+				}
+			case "chk_mesh_keeps_a_version":
+				return &translatedError{
+					error:   err,
+					message: "A mesh's only version can't be deleted. Delete the mesh instead.",
+					code:    409,
+				}
+			case "chk_agent_keeps_a_version":
+				return &translatedError{
+					error:   err,
+					message: "An agent's only version can't be deleted. Delete the agent instead.",
+					code:    409,
+				}
 			case "chk_model_set_rule_match_tag_names":
 				return &translatedError{
 					error:   err,

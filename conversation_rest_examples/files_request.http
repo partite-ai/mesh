@@ -16,7 +16,7 @@ Content-Type: image/jpeg
 Content-Disposition: form-data; name="params"
 Content-Type: application/json
 
-{"mesh": {"id": "{{mesh_id}}", "draft": true}, "intent": "{{intent_name}}", "input": {{message}}}
+{"mesh": {"id": "{{mesh_id}}", "latest": true}, "intent": "{{intent_name}}", "input": {{message}}}
 ------WebKitFormBoundary7MA4YWxkTrZu0gW--
 
 ###

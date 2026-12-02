@@ -86,7 +86,6 @@ type Mesh struct {
 	Tags         Tags   `cel:"tags" json:"tags" doc:"The mesh's tags, each name's values in a list."`
 	Version      int    `cel:"version" json:"version" doc:"The mesh version's number."`
 	VersionLabel string `cel:"version_label" json:"version_label,omitempty" doc:"The mesh version's label, or empty."`
-	Draft        bool   `cel:"draft" json:"draft" doc:"Whether the version is the mesh's draft."`
 }
 
 // Route is a route as rules of the actions a user calls see it. A rule sees

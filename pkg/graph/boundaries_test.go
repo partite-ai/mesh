@@ -249,7 +249,7 @@ func TestExplainBoundaryDecision(t *testing.T) {
 			return r.Query().ExplainBoundaryDecision(ctx, model.BoundaryExplainInput{
 				Action:              model.BoundaryActionConversationCreate,
 				MeshID:              graphql.OmittableOf(&meshID),
-				Draft:               graphql.OmittableOf(new(true)),
+				Latest:              graphql.OmittableOf(new(true)),
 				ConversationTracing: true,
 				AccessPointID:       graphql.OmittableOf(accessPointID),
 				Caller:              graphql.OmittableOf(caller),
@@ -318,7 +318,7 @@ func TestExplainLooksUpAToolsConnectionName(t *testing.T) {
 			return r.Query().ExplainBoundaryDecision(ctx, model.BoundaryExplainInput{
 				Action: model.BoundaryActionToolCall,
 				MeshID: graphql.OmittableOf(&meshID),
-				Draft:  graphql.OmittableOf(new(true)),
+				Latest: graphql.OmittableOf(new(true)),
 				Tool:   graphql.OmittableOf(tool),
 			})
 		})

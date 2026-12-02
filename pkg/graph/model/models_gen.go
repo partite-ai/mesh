@@ -193,15 +193,16 @@ type BoundaryEdge struct {
 }
 
 // An action to explain. It names a mesh version, by meshID with exactly one of
-// meshVersion, meshVersionLabel and draft, or a route, which picks a version as
+// meshVersion, meshVersionLabel and latest, or a route, which picks a version as
 // a conversation started on it would.
 type BoundaryExplainInput struct {
-	Action           BoundaryAction                                           `json:"action"`
-	MeshID           graphql.Omittable[*common.EntityID[configuration.Mesh]]  `json:"meshID,omitempty"`
-	MeshVersion      graphql.Omittable[*int]                                  `json:"meshVersion,omitempty"`
-	MeshVersionLabel graphql.Omittable[*string]                               `json:"meshVersionLabel,omitempty"`
-	Draft            graphql.Omittable[*bool]                                 `json:"draft,omitempty"`
-	RouteID          graphql.Omittable[*common.EntityID[configuration.Route]] `json:"routeID,omitempty"`
+	Action           BoundaryAction                                          `json:"action"`
+	MeshID           graphql.Omittable[*common.EntityID[configuration.Mesh]] `json:"meshID,omitempty"`
+	MeshVersion      graphql.Omittable[*int]                                 `json:"meshVersion,omitempty"`
+	MeshVersionLabel graphql.Omittable[*string]                              `json:"meshVersionLabel,omitempty"`
+	// True to name the mesh's latest version.
+	Latest  graphql.Omittable[*bool]                                 `json:"latest,omitempty"`
+	RouteID graphql.Omittable[*common.EntityID[configuration.Route]] `json:"routeID,omitempty"`
 	// The intent of a request.
 	Intent                 graphql.Omittable[*string]       `json:"intent,omitempty"`
 	ConversationTags       graphql.Omittable[[]*common.Tag] `json:"conversationTags,omitempty"`
@@ -330,6 +331,19 @@ type BoundaryToolInput struct {
 	SourceID   graphql.Omittable[*string] `json:"sourceID,omitempty"`
 	// Required for a MEMORY tool.
 	MemoryOperation graphql.Omittable[*BoundaryMemoryOperation] `json:"memoryOperation,omitempty"`
+}
+
+// A new version of an agent, made from changes to one of its versions. The new
+// version becomes the agent's latest, as with updateAgent.
+type ChangedMeshAgent struct {
+	// The version the new one is made from. A field left out of changes is copied
+	// from this version, not from the agent's latest one. The graph names the new
+	// version by this entry's position in agents, not by this ID: the ID still names
+	// this version.
+	AgentVersionID common.EntityID[configuration.AgentVersion] `json:"agentVersionID"`
+	// What changes. The name and description are the agent's own, so a change to
+	// them shows wherever the agent is used.
+	Changes *UpdateAgent `json:"changes"`
 }
 
 type ClientTaskDefinitionConnection struct {
@@ -1211,9 +1225,68 @@ type MemoryWriteToolInput struct {
 	TagMappings graphql.Omittable[[]*MemoryTagMappingInput] `json:"tagMappings,omitempty"`
 }
 
+// One agent a graph creates or changes. Give exactly one of newAgent and changedAgent.
+type MeshAgentSettings struct {
+	// An agent to create.
+	NewAgent graphql.Omittable[*NewAgent] `json:"newAgent,omitempty"`
+	// A new version of an agent, made from changes to one of its versions.
+	ChangedAgent graphql.Omittable[*ChangedMeshAgent] `json:"changedAgent,omitempty"`
+}
+
 type MeshEdge struct {
 	Node   *configuration.Mesh `json:"node"`
 	Cursor string              `json:"cursor"`
+}
+
+// The inputs and links of a new mesh version, with the agents the version
+// creates or changes. The graph is saved whole: it replaces the inputs and links
+// of the mesh's latest version, rather than changing them.
+//
+// An agent version that exists is named by its ID. An agent this graph creates,
+// or a new version of an agent this graph changes, is named by its position in
+// agents, starting at 0.
+type MeshGraphSettings struct {
+	// The agents this graph creates, and the agents it uses at a new version made
+	// from changes to one of theirs. An agent used at a version that exists needs no
+	// entry. Each entry has to be named by an input or a link.
+	Agents graphql.Omittable[[]*MeshAgentSettings] `json:"agents,omitempty"`
+	// Where requests enter the mesh.
+	Inputs []*MeshInputSettings `json:"inputs"`
+	// What one agent of the mesh can send another.
+	Links []*MeshLinkSettings `json:"links"`
+}
+
+// One input of a graph. Give exactly one of agentVersionID and agentIndex.
+type MeshInputSettings struct {
+	// The name of the input, unique within the mesh version.
+	Name string `json:"name"`
+	// What the mesh can answer a request that enters at this input with.
+	Responses graphql.Omittable[[]*NewInputResponse] `json:"responses,omitempty"`
+	// The agent version a request enters at, when it exists.
+	AgentVersionID graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"agentVersionID,omitempty"`
+	// The position in agents of the agent a request enters at.
+	AgentIndex graphql.Omittable[*int] `json:"agentIndex,omitempty"`
+}
+
+// One link of a graph. Give exactly one of fromAgentVersionID and fromAgentIndex,
+// and exactly one of toAgentVersionID and toAgentIndex. A link has to start at an
+// agent an input enters at or another link reaches, and the graph can hold one
+// link from one agent version to another.
+type MeshLinkSettings struct {
+	Name             string                     `json:"name"`
+	Description      graphql.Omittable[*string] `json:"description,omitempty"`
+	TransfersControl bool                       `json:"transfersControl"`
+	// What the agent at the far end can send back. At least one is required for a
+	// link that does not transfer control.
+	Responses graphql.Omittable[[]*NewLinkResponse] `json:"responses,omitempty"`
+	// The agent version the link runs from, when it exists.
+	FromAgentVersionID graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"fromAgentVersionID,omitempty"`
+	// The position in agents of the agent the link runs from.
+	FromAgentIndex graphql.Omittable[*int] `json:"fromAgentIndex,omitempty"`
+	// The agent version the link runs to, when it exists.
+	ToAgentVersionID graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"toAgentVersionID,omitempty"`
+	// The position in agents of the agent the link runs to.
+	ToAgentIndex graphql.Omittable[*int] `json:"toAgentIndex,omitempty"`
 }
 
 type MeshRouteSettings struct {
@@ -1570,13 +1643,6 @@ type NewEmbeddingProfile struct {
 	Probe bool `json:"probe"`
 }
 
-type NewInput struct {
-	Name      string                                                   `json:"name"`
-	Responses graphql.Omittable[[]*NewInputResponse]                   `json:"responses,omitempty"`
-	AgentID   graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"agentID,omitempty"`
-	Agent     graphql.Omittable[*NewMeshAgent]                         `json:"agent,omitempty"`
-}
-
 type NewInputResponse struct {
 	// The name of the response. Must be unique within the input. This will be exposed to agents as a possible response option, so make sure it is descriptive and meaningful.
 	Name string `json:"name"`
@@ -1589,18 +1655,6 @@ type NewInputResponse struct {
 type NewInstalledParticleMount struct {
 	MountName   string                                   `json:"mountName"`
 	WorkspaceID common.EntityID[configuration.Workspace] `json:"workspaceID"`
-}
-
-type NewLink struct {
-	Name               string                                                          `json:"name"`
-	Description        string                                                          `json:"description"`
-	FromAgentID        common.EntityID[configuration.Agent]                            `json:"fromAgentID"`
-	FromAgentVersionID graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"fromAgentVersionID,omitempty"`
-	ToAgentID          graphql.Omittable[*common.EntityID[configuration.Agent]]        `json:"toAgentID,omitempty"`
-	ToAgentVersionID   graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"toAgentVersionID,omitempty"`
-	ToAgent            graphql.Omittable[*NewMeshAgent]                                `json:"toAgent,omitempty"`
-	TransfersControl   bool                                                            `json:"transfersControl"`
-	Responses          graphql.Omittable[[]*NewLinkResponse]                           `json:"responses,omitempty"`
 }
 
 type NewLinkResponse struct {
@@ -1729,56 +1783,11 @@ type NewMesh struct {
 	MemoryStoreID graphql.Omittable[*common.EntityID[configuration.MemoryStore]] `json:"memoryStoreID,omitempty"`
 	// The boundaries attached to the mesh.
 	Boundaries graphql.Omittable[[]*NewBoundaryMeshAssociation] `json:"boundaries,omitempty"`
-	// The agents to create with this mesh. The inputs and links below name them,
-	// and an agent no input or link names is created and left unused.
-	//
-	// Two agents of one mesh cannot share a name, because a name is what the
-	// inputs and links call them by.
-	Agents graphql.Omittable[[]*NewAgent] `json:"agents,omitempty"`
-	// The inputs of this mesh: where a request enters it.
-	Inputs graphql.Omittable[[]*NewMeshInput] `json:"inputs,omitempty"`
-	// The links of this mesh: what one agent can send to another.
-	Links graphql.Omittable[[]*NewMeshLink] `json:"links,omitempty"`
+	// The inputs and links of the mesh's first version, with the agents it
+	// creates. Left out, the first version has no inputs or links.
+	Graph graphql.Omittable[*MeshGraphSettings] `json:"graph,omitempty"`
 	// The routes of this mesh: how traffic is split across its versions.
-	//
-	// A new mesh has only a draft version, so a route created here names it by leaving
-	// a segment's meshVersionID out.
 	Routes graphql.Omittable[[]*MeshRouteSettings] `json:"routes,omitempty"`
-}
-
-type NewMeshAgent struct {
-	Name             string             `json:"name"`
-	TaskInstructions string             `json:"taskInstructions"`
-	ModelComplexity  model.Complexity   `json:"modelComplexity"`
-	InputMessageType *serializable.TMap `json:"inputMessageType"`
-}
-
-// One input of a mesh created with it. It names the agent a request enters at,
-// either one that exists already or one of the agents created with the mesh.
-type NewMeshInput struct {
-	Name      string                                 `json:"name"`
-	Responses graphql.Omittable[[]*NewInputResponse] `json:"responses,omitempty"`
-	// An agent that exists. Give this or agentName.
-	AgentID graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"agentID,omitempty"`
-	// An agent created with this mesh, by its name. Give this or agentID.
-	AgentName graphql.Omittable[*string] `json:"agentName,omitempty"`
-}
-
-// One link of a mesh created with it. Each end names an agent that exists
-// already or one of the agents created with the mesh.
-type NewMeshLink struct {
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	TransfersControl bool   `json:"transfersControl"`
-	// What the agent at the far end can send back. At least one is required for a
-	// link that does not transfer control.
-	Responses graphql.Omittable[[]*NewLinkResponse] `json:"responses,omitempty"`
-	// The agent the link runs from. Give one of these.
-	FromAgentID   graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"fromAgentID,omitempty"`
-	FromAgentName graphql.Omittable[*string]                               `json:"fromAgentName,omitempty"`
-	// The agent the link runs to. Give one of these.
-	ToAgentID   graphql.Omittable[*common.EntityID[configuration.Agent]] `json:"toAgentID,omitempty"`
-	ToAgentName graphql.Omittable[*string]                               `json:"toAgentName,omitempty"`
 }
 
 type NewModelProfile struct {
@@ -1836,7 +1845,7 @@ type NewRoute struct {
 }
 
 type NewRouteSegment struct {
-	// The version this share of the traffic is sent to. Left out, it is the draft.
+	// The version this share of the traffic is sent to. Left out, it is the mesh's latest version.
 	MeshVersionID graphql.Omittable[*common.EntityID[configuration.MeshVersion]] `json:"meshVersionID,omitempty"`
 	// This segment's share of the traffic, as a percentage. A route's segments have to
 	// add up to 100.
@@ -2106,7 +2115,8 @@ type RouteEdge struct {
 }
 
 type RouteSegment struct {
-	// The version this share of the traffic is sent to. Null means the draft.
+	// The version this share of the traffic is sent to. Null means the mesh's latest
+	// version.
 	MeshVersionID *common.EntityID[configuration.MeshVersion] `json:"meshVersionID,omitempty"`
 	// This segment's share of the traffic, as a percentage. A route's segments add up
 	// to 100.
@@ -2350,18 +2360,6 @@ type UpdateEmbeddingProfile struct {
 	Probe bool `json:"probe"`
 }
 
-type UpdateInput struct {
-	Name           graphql.Omittable[*string]                                      `json:"name,omitempty"`
-	AgentVersionID graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"agentVersionID,omitempty"`
-	Responses      graphql.Omittable[[]*NewInputResponse]                          `json:"responses,omitempty"`
-}
-
-type UpdateInputResponse struct {
-	Name        graphql.Omittable[*string]            `json:"name,omitempty"`
-	Description graphql.Omittable[*string]            `json:"description,omitempty"`
-	MessageType graphql.Omittable[*serializable.TMap] `json:"messageType,omitempty"`
-}
-
 type UpdateInstalledParticleInput struct {
 	InstalledParticleID common.EntityID[configuration.InstalledParticle] `json:"installedParticleID"`
 	// New user-chosen identifier for this install. Must be unique across installs.
@@ -2390,21 +2388,6 @@ type UpdateInstalledParticleInput struct {
 	// Omitting the field leaves existing mount bindings in place; pass an
 	// empty list to clear all mounts.
 	Mounts graphql.Omittable[[]*NewInstalledParticleMount] `json:"mounts,omitempty"`
-}
-
-type UpdateLink struct {
-	Name               graphql.Omittable[*string]                                      `json:"name,omitempty"`
-	Description        graphql.Omittable[*string]                                      `json:"description,omitempty"`
-	TransfersControl   graphql.Omittable[*bool]                                        `json:"transfersControl,omitempty"`
-	FromAgentVersionID graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"fromAgentVersionID,omitempty"`
-	ToAgentVersionID   graphql.Omittable[*common.EntityID[configuration.AgentVersion]] `json:"toAgentVersionID,omitempty"`
-	Responses          graphql.Omittable[[]*NewLinkResponse]                           `json:"responses,omitempty"`
-}
-
-type UpdateLinkResponse struct {
-	Name        graphql.Omittable[*string]            `json:"name,omitempty"`
-	Description graphql.Omittable[*string]            `json:"description,omitempty"`
-	MessageType graphql.Omittable[*serializable.TMap] `json:"messageType,omitempty"`
 }
 
 type UpdateMcpConnection struct {
@@ -2461,11 +2444,15 @@ type UpdateMemoryStoreScope struct {
 	ConsolidationModelProfileID graphql.Omittable[*common.EntityID[configuration.ModelProfile]] `json:"consolidationModelProfileID,omitempty"`
 }
 
+// Changes to a mesh. Giving modelSetID or graph saves a new version of the mesh,
+// which becomes its latest. Given alone, either one keeps the other as the latest
+// version has it. The other fields are the mesh's own and make no version.
 type UpdateMesh struct {
-	Name        graphql.Omittable[*string]                                  `json:"name,omitempty"`
-	Description graphql.Omittable[*string]                                  `json:"description,omitempty"`
-	Tags        graphql.Omittable[[]*common.Tag]                            `json:"tags,omitempty"`
-	ModelSetID  graphql.Omittable[*common.EntityID[configuration.ModelSet]] `json:"modelSetID,omitempty"`
+	Name        graphql.Omittable[*string]       `json:"name,omitempty"`
+	Description graphql.Omittable[*string]       `json:"description,omitempty"`
+	Tags        graphql.Omittable[[]*common.Tag] `json:"tags,omitempty"`
+	// The model set of the new version.
+	ModelSetID graphql.Omittable[*common.EntityID[configuration.ModelSet]] `json:"modelSetID,omitempty"`
 	// The memory this mesh reads and writes, in place of whatever it held. A null
 	// leaves the mesh with no memory, and leaving the field out leaves what it has.
 	// The store and its records stay either way.
@@ -2479,23 +2466,8 @@ type UpdateMesh struct {
 	Routes graphql.Omittable[[]*MeshRouteSettings] `json:"routes,omitempty"`
 	// The boundaries attached to the mesh, as a whole set.
 	Boundaries graphql.Omittable[[]*NewBoundaryMeshAssociation] `json:"boundaries,omitempty"`
-}
-
-type UpdateMeshAgent struct {
-	Name                      graphql.Omittable[*string]                                        `json:"name,omitempty"`
-	Description               graphql.Omittable[*string]                                        `json:"description,omitempty"`
-	Tags                      graphql.Omittable[[]*common.Tag]                                  `json:"tags,omitempty"`
-	Identity                  graphql.Omittable[*string]                                        `json:"identity,omitempty"`
-	TaskInstructions          graphql.Omittable[*string]                                        `json:"taskInstructions,omitempty"`
-	ModelComplexity           graphql.Omittable[*model.Complexity]                              `json:"modelComplexity,omitempty"`
-	InputMessageType          graphql.Omittable[*serializable.TMap]                             `json:"inputMessageType,omitempty"`
-	SendThinkingToUser        graphql.Omittable[*bool]                                          `json:"sendThinkingToUser,omitempty"`
-	SendMessagesToUser        graphql.Omittable[*bool]                                          `json:"sendMessagesToUser,omitempty"`
-	McpConnections            graphql.Omittable[[]*NewMcpConnectionAgentAssociation]            `json:"mcpConnections,omitempty"`
-	Particles                 graphql.Omittable[[]*NewParticleAgentAssociation]                 `json:"particles,omitempty"`
-	ClientTasks               graphql.Omittable[[]*NewClientTaskAgentAssociation]               `json:"clientTasks,omitempty"`
-	Skills                    graphql.Omittable[[]*NewSkillAgentAssociation]                    `json:"skills,omitempty"`
-	MemoryInteractionProfiles graphql.Omittable[[]*NewMemoryInteractionProfileAgentAssociation] `json:"memoryInteractionProfiles,omitempty"`
+	// The whole graph of the new version.
+	Graph graphql.Omittable[*MeshGraphSettings] `json:"graph,omitempty"`
 }
 
 type UpdateModelProfile struct {

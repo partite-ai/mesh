@@ -383,7 +383,7 @@ type RouteInfo struct {
 }
 
 type RouteSegmentInfo struct {
-	// MeshVersionID is unset for the draft of the route's mesh.
+	// MeshVersionID is unset for the latest version of the route's mesh.
 	MeshVersionID optional.Optional[string] `json:"mesh_version_id"`
 	Weight        int                       `json:"weight"`
 }

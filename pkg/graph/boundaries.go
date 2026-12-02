@@ -426,14 +426,14 @@ func (r *Resolver) explainedMeshVersion(ctx context.Context, input model.Boundar
 	switch {
 	case routeID != nil:
 		version, err = r.routeProvider.GetRouteVersion(ctx, *routeID)
-	case input.MeshVersion.Value() != nil && input.MeshVersionLabel.Value() == nil && input.Draft.Value() == nil:
+	case input.MeshVersion.Value() != nil && input.MeshVersionLabel.Value() == nil && input.Latest.Value() == nil:
 		version, err = r.meshVersionQueries.GetMeshVersionByOrdinal(ctx, *meshID, *input.MeshVersion.Value())
-	case input.MeshVersionLabel.Value() != nil && input.MeshVersion.Value() == nil && input.Draft.Value() == nil:
+	case input.MeshVersionLabel.Value() != nil && input.MeshVersion.Value() == nil && input.Latest.Value() == nil:
 		version, err = r.meshVersionQueries.GetMeshVersionByLabel(ctx, *meshID, *input.MeshVersionLabel.Value())
-	case input.Draft.Value() != nil && *input.Draft.Value() && input.MeshVersion.Value() == nil && input.MeshVersionLabel.Value() == nil:
-		version, err = r.meshVersionQueries.GetDraftMeshVersion(ctx, *meshID)
+	case input.Latest.Value() != nil && *input.Latest.Value() && input.MeshVersion.Value() == nil && input.MeshVersionLabel.Value() == nil:
+		version, err = r.meshVersionQueries.GetLatestMeshVersion(ctx, *meshID)
 	default:
-		return nil, validationError("with meshID, name exactly one of meshVersion, meshVersionLabel and draft")
+		return nil, validationError("with meshID, name exactly one of meshVersion, meshVersionLabel and latest")
 	}
 	if err != nil {
 		return nil, explainedNotFound(err, "mesh version or route not found")

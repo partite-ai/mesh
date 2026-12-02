@@ -143,7 +143,7 @@ func TestLookupsLeaveWritesFree(t *testing.T) {
 		var w *httptest.ResponseRecorder
 		go func() {
 			defer close(done)
-			w = post(api, "/conversations", `{"mesh":{"id":"m1","draft":true},"input":{"question":"hi"}}`)
+			w = post(api, "/conversations", `{"mesh":{"id":"m1","latest":true},"input":{"question":"hi"}}`)
 		}()
 		passed := passLookups(t, g, db, store, done)
 		if w.Code != http.StatusCreated {

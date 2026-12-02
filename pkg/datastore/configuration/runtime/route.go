@@ -40,5 +40,5 @@ func (rp *RouteProvider) GetRouteVersion(ctx context.Context, routeID configurat
 	if segment.MeshVersionID.HasValue() {
 		return rp.meshVersionQueries.GetMeshVersion(ctx, segment.MeshVersionID.Value())
 	}
-	return rp.meshVersionQueries.GetDraftMeshVersion(ctx, route.MeshID)
+	return rp.meshVersionQueries.GetLatestMeshVersion(ctx, route.MeshID)
 }

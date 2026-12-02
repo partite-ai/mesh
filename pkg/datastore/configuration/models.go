@@ -3,14 +3,10 @@ package configuration
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
-	"strings"
 	"time"
 
-	"github.com/partite-ai/mesh/pkg/memory"
-
 	"github.com/partite-ai/mesh/pkg/datastore/common"
+	"github.com/partite-ai/mesh/pkg/memory"
 	"github.com/partite-ai/mesh/pkg/runtime/model"
 	"github.com/partite-ai/mesh/pkg/serializable"
 	"github.com/partite-ai/modelg"
@@ -119,26 +115,6 @@ type EncodedBoundaryModificationID = common.EncodedID[BoundaryModification]
 type EncodedBoundaryModificationSetTagID = common.EncodedID[BoundaryModificationSetTag]
 type EncodedBoundaryModificationSetArgumentID = common.EncodedID[BoundaryModificationSetArgument]
 
-type LinkStableID string
-
-func (l LinkStableID) MarshalGQL(w io.Writer) {
-	v := "clns_" + string(l)
-	b, _ := json.Marshal(v)
-	w.Write(b)
-}
-
-func (l *LinkStableID) UnmarshalGQL(v interface{}) error {
-	s, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("link stable id must be a string")
-	}
-	if !strings.HasPrefix(s, "clns_") {
-		return fmt.Errorf("link stable id must have prefix 'clns_'")
-	}
-	*l = LinkStableID(s[len("clns_"):])
-	return nil
-}
-
 func init() {
 	common.RegisterIDType[Agent]("cagt")
 	common.RegisterIDType[AgentVersion]("cagv")
@@ -240,26 +216,19 @@ type agentVersionQueries interface {
 	DeleteAgentVersion(ctx context.Context, agentVersionID AgentVersionID) error
 }
 
+// An Input is written with its mesh version and never changes.
 type Input struct {
 	ID             InputID       `modelg:"pk,computed"`
 	MeshVersionID  MeshVersionID `modelg:"immutable"`
 	AgentVersionID AgentVersionID
 	Name           string
-	UpdatedAt      time.Time `modelg:"computed"`
 	CreatedAt      time.Time `modelg:"computed"`
-}
-
-type InputUpdateParams struct {
-	NewInputName      optional.Optional[string]
-	NewAgentVersionID optional.Optional[AgentVersionID]
 }
 
 type inputQueries interface {
 	Get(ctx context.Context, ID InputID) (*Input, error)
 	CreateInput(ctx context.Context, meshVersionID MeshVersionID, name string, agentVersionID AgentVersionID) (*Input, error)
-	DeleteInput(ctx context.Context, id InputID) error
 	FindInputsForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error)
-	UpdateInput(ctx context.Context, id InputID, params *InputUpdateParams) (*Input, error)
 }
 
 type InputResponse struct {
@@ -268,7 +237,6 @@ type InputResponse struct {
 	Name        string
 	Description string
 	MessageType *serializable.TMap
-	UpdatedAt   time.Time `modelg:"computed"`
 	CreatedAt   time.Time `modelg:"computed"`
 }
 
@@ -278,34 +246,23 @@ type InputResponseCreateParams struct {
 	MessageType *serializable.TMap
 }
 
-type InputResponseUpdateParams struct {
-	Name        optional.Optional[string]
-	Description optional.Optional[string]
-	MessageType optional.Optional[*serializable.TMap]
-}
-
 type inputResponseQueries interface {
 	CreateInputResponse(ctx context.Context, inputID InputID, params *InputResponseCreateParams) (*InputResponse, error)
-	DeleteInputResponse(ctx context.Context, id InputResponseID) error
-	UpdateInputResponse(ctx context.Context, id InputResponseID, params *InputResponseUpdateParams) (*InputResponse, error)
 	FindResponsesForInput(ctx context.Context, inputID InputID) ([]*InputResponse, error)
 	FindInputResponsesForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*InputResponse, error)
 }
 
+// A Link is written with its mesh version and never changes.
 type Link struct {
 	ID                 LinkID         `modelg:"pk,computed"`
-	StableID           LinkStableID   `modelg:"computed"`
 	MeshVersionID      MeshVersionID  `modelg:"immutable"`
 	FromAgentVersionID AgentVersionID `modelg:"immutable"`
 	ToAgentVersionID   AgentVersionID
 	Name               string
 	Description        optional.Optional[string]
 	TransfersControl   bool
-	UpdatedAt          time.Time `modelg:"computed"`
 	CreatedAt          time.Time `modelg:"computed"`
 }
-
-type LinkStable struct{}
 
 type LinkCreateParams struct {
 	MeshVersionID      MeshVersionID
@@ -316,23 +273,11 @@ type LinkCreateParams struct {
 	TransfersControl   bool
 }
 
-type LinkUpdateParams struct {
-	Name                  optional.Optional[string]
-	Description           optional.Optional[string]
-	TransfersControl      optional.Optional[bool]
-	NewToAgentVersionID   optional.Optional[AgentVersionID]
-	NewFromAgentVersionID optional.Optional[AgentVersionID]
-}
-
 type linkQueries interface {
-	Get(ctx context.Context, ID LinkID) (*Link, error)
-	GetDraftLinkByStableID(ctx context.Context, stableID LinkStableID) (*Link, error)
 	CreateLink(ctx context.Context, params *LinkCreateParams) (*Link, error)
-	DeleteLink(ctx context.Context, id LinkID) error
 	FindLinksForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error)
 	FindOutboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error)
 	FindInboundLinksForAgentVersion(ctx context.Context, agentVersionID AgentVersionID) ([]*Link, error)
-	UpdateLink(ctx context.Context, id LinkID, params *LinkUpdateParams) (*Link, error)
 }
 
 type LinkResponse struct {
@@ -341,7 +286,6 @@ type LinkResponse struct {
 	Name        string
 	Description string
 	MessageType *serializable.TMap
-	UpdatedAt   time.Time `modelg:"computed"`
 	CreatedAt   time.Time `modelg:"computed"`
 }
 
@@ -351,16 +295,8 @@ type LinkResponseCreateParams struct {
 	MessageType *serializable.TMap
 }
 
-type LinkResponseUpdateParams struct {
-	Name        optional.Optional[string]
-	Description optional.Optional[string]
-	MessageType optional.Optional[*serializable.TMap]
-}
-
 type linkResponseQueries interface {
 	CreateLinkResponse(ctx context.Context, linkID LinkID, params *LinkResponseCreateParams) (*LinkResponse, error)
-	DeleteLinkResponse(ctx context.Context, id LinkResponseID) error
-	UpdateLinkResponse(ctx context.Context, id LinkResponseID, params *LinkResponseUpdateParams) (*LinkResponse, error)
 	FindResponsesForLink(ctx context.Context, linkID LinkID) ([]*LinkResponse, error)
 	FindLinkResponsesForMeshVersion(ctx context.Context, meshVersionID MeshVersionID) ([]*LinkResponse, error)
 }
@@ -394,11 +330,14 @@ type meshQueries interface {
 	FindMeshForVersion(ctx context.Context, meshVersionID MeshVersionID) (*Mesh, error)
 }
 
+// A MeshVersion's model set, inputs and links never change once it is
+// written. Only its label does. A mesh's latest version is the one used
+// wherever no version is named.
 type MeshVersion struct {
 	ID         MeshVersionID `modelg:"pk,computed"`
 	MeshID     MeshID        `modelg:"immutable"`
 	ModelSetID ModelSetID
-	IsDraft    bool `modelg:"computed"`
+	IsLatest   bool `modelg:"computed"`
 	Ordinal    int  `modelg:"computed"`
 	Label      optional.Optional[string]
 	CreatedAt  time.Time `modelg:"computed"`
@@ -408,23 +347,15 @@ type MeshVersion struct {
 type meshVersionQueries interface {
 	GetMeshVersion(ctx context.Context, id MeshVersionID) (*MeshVersion, error)
 	GetMeshVersionByLabel(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error)
-	GetDraftMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error)
+	GetLatestMeshVersion(ctx context.Context, meshID MeshID) (*MeshVersion, error)
 	GetMeshVersionByOrdinal(ctx context.Context, meshID MeshID, ordinal int) (*MeshVersion, error)
-	FindDraftMeshVersionsUsingAgent(ctx context.Context, agentID AgentID) ([]*MeshVersion, error)
+	FindLatestMeshVersionsUsingAgent(ctx context.Context, agentID AgentID) ([]*MeshVersion, error)
 	FindAllMeshVersions(ctx context.Context, meshID MeshID, page *common.OrderByDefaultPageParameters[int], query optional.Optional[string]) (common.PagedRowSet[MeshVersion, int], error)
 	FindAllMeshVersionsCount(ctx context.Context, meshID MeshID, query optional.Optional[string]) (int, error)
-	UpdateModelSet(ctx context.Context, meshVersionID MeshVersionID, modelSetID ModelSetID) (*MeshVersion, error)
-	deleteMeshVersion(ctx context.Context, meshVersionID MeshVersionID) error
-	labelMeshVersion(ctx context.Context, meshVersionID MeshVersionID, label string) (*MeshVersion, error)
-	labelDraftMeshVersion(ctx context.Context, meshID MeshID, label string) (*MeshVersion, error)
+	CreateMeshVersion(ctx context.Context, meshID MeshID, modelSetID ModelSetID) (*MeshVersion, error)
+	DeleteMeshVersion(ctx context.Context, meshVersionID MeshVersionID) error
+	LabelMeshVersion(ctx context.Context, meshVersionID MeshVersionID, label string) (*MeshVersion, error)
 	UnlabelMeshVersion(ctx context.Context, meshVersionID MeshVersionID) (*MeshVersion, error)
-	createMeshVersion(ctx context.Context, meshID MeshID, modelSetID ModelSetID, isDraft bool) (*MeshVersion, error)
-	findMeshLinks(ctx context.Context, meshVersionID MeshVersionID) ([]*Link, error)
-	copyLink(ctx context.Context, sourceLinkID LinkID, targetMeshVersionID MeshVersionID) (*Link, error)
-	copyLinkResponses(ctx context.Context, sourceLinkID LinkID, targetLinkID LinkID) ([]*LinkResponse, error)
-	findMeshInputs(ctx context.Context, meshVersionID MeshVersionID) ([]*Input, error)
-	copyInput(ctx context.Context, sourceInputID InputID, targetMeshVersionID MeshVersionID) (*Input, error)
-	copyInputResponses(ctx context.Context, sourceInputID InputID, targetInputID InputID) ([]*InputResponse, error)
 	IsMeshVersion(ctx context.Context, meshID MeshID, meshVersionID MeshVersionID) (bool, error)
 }
 
@@ -1205,7 +1136,7 @@ type particleAgentAssociationQueries interface {
 // weight and means the segment takes no traffic, which is how a version stays named
 // in a route without being served.
 type RouteSegment struct {
-	// MeshVersionID is unset for the draft.
+	// MeshVersionID is unset for the mesh's latest version.
 	MeshVersionID optional.Optional[MeshVersionID]
 	Weight        int
 }

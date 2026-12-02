@@ -120,11 +120,6 @@ scalar LinkID
     ]
   )
   @jsonSchema(schema: { type: "string" })
-scalar LinkStableID
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkStableID"
-  )
-  @jsonSchema(schema: { type: "string" })
 scalar LinkResponseID
   @goModel(
     models: [
@@ -577,11 +572,9 @@ type InputResponse
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InputResponse"
   ) {
-  id: InputResponseID!
   name: String!
   description: String!
   messageType: SerializableType!
-  updatedAt: Time!
   createdAt: Time!
 }
 
@@ -589,9 +582,7 @@ type Input
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Input"
   ) {
-  id: InputID!
   name: String!
-  updatedAt: Time!
   createdAt: Time!
 
   meshVersion: MeshVersion!
@@ -615,11 +606,9 @@ type LinkResponse
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponse"
   ) {
-  id: LinkResponseID!
   name: String!
   description: String!
   messageType: SerializableType!
-  updatedAt: Time!
   createdAt: Time!
 }
 
@@ -627,12 +616,9 @@ type Link
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Link"
   ) {
-  id: LinkID!
-  stableID: LinkStableID!
   name: String!
   description: String
   transfersControl: Boolean!
-  updatedAt: Time!
   createdAt: Time!
 
   meshVersion: MeshVersion!
@@ -680,7 +666,13 @@ type Mesh
     order: Order! = DESC
     query: String
   ): MeshVersionsConnection!
-  draftVersion: MeshVersion!
+
+  """
+  The version used wherever none is named. Each save of the mesh's model set or
+  graph makes a new latest version. When the latest version is deleted, the
+  newest version left becomes the latest.
+  """
+  latestVersion: MeshVersion!
   labels: [String!]!
 
   """
@@ -717,6 +709,11 @@ type MeshEdge {
   cursor: String!
 }
 
+"""
+A version of a mesh. Its model set, inputs and links never change once it is
+saved: saving a mesh's model set or graph makes a new version. Only its label
+can change.
+"""
 type MeshVersion
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshVersion"
@@ -1174,7 +1171,9 @@ type WebhookHandler
 }
 
 type WebhookHandlerCode
-  @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.WebhookHandlerCode") {
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/graph/model.WebhookHandlerCode"
+  ) {
   "The size of the code in bytes."
   size: Int!
   "The SHA-256 of the code, in hex."
@@ -1515,7 +1514,10 @@ type Trace
   createdAt: Time!
 
   meshSnapshot: MeshSnapshot!
-  requestSummaries(first: Int! = 50, after: String): TraceRequestSummaryConnection! @goField(forceResolver: true)
+  requestSummaries(
+    first: Int! = 50
+    after: String
+  ): TraceRequestSummaryConnection! @goField(forceResolver: true)
   costTotal: Float @goField(forceResolver: true)
   resources: [Resource!]!
 }
@@ -1790,7 +1792,8 @@ type InstalledParticleEdge {
 
 type RouteSegment {
   """
-  The version this share of the traffic is sent to. Null means the draft.
+  The version this share of the traffic is sent to. Null means the mesh's latest
+  version.
   """
   meshVersionID: MeshVersionID
 
@@ -1978,7 +1981,8 @@ type Query {
 
   modelProfile(id: ModelProfileID!): ModelProfile!
   "The models a provider serves, read from its API on each call."
-  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]! @noTransaction
+  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]!
+    @noTransaction
   "The embedding models a provider serves. Empty for a provider that does not embed."
   modelProviderEmbeddingModels(
     credentials: ModelProviderCredentials!
@@ -2010,7 +2014,12 @@ type Query {
     filter: TraceFilter
   ): TraceConnection!
   trace(id: TraceID, conversationID: String): Trace!
-  traceRequest(traceID: TraceID, index: Int, requestID: TraceRequestID, conversationRequestID: String): TraceRequest
+  traceRequest(
+    traceID: TraceID
+    index: Int
+    requestID: TraceRequestID
+    conversationRequestID: String
+  ): TraceRequest
 
   installedParticles(
     first: Int! = 10
@@ -2249,7 +2258,9 @@ type Query {
   accessPoint(id: AccessPointID!): AccessPoint
   accessPointClient(id: AccessPointClientID!): AccessPointClient
   "A client secret, without the secret itself, which is only returned when it is made."
-  accessPointClientSecret(id: AccessPointClientSecretID!): AccessPointClientSecret
+  accessPointClientSecret(
+    id: AccessPointClientSecretID!
+  ): AccessPointClientSecret
 
   boundaries(
     first: Int! = 10
@@ -2300,69 +2311,124 @@ input NewMesh {
   boundaries: [NewBoundaryMeshAssociation!]
 
   """
-  The agents to create with this mesh. The inputs and links below name them,
-  and an agent no input or link names is created and left unused.
-
-  Two agents of one mesh cannot share a name, because a name is what the
-  inputs and links call them by.
+  The inputs and links of the mesh's first version, with the agents it
+  creates. Left out, the first version has no inputs or links.
   """
-  agents: [NewAgent!]
-
-  "The inputs of this mesh: where a request enters it."
-  inputs: [NewMeshInput!]
-
-  "The links of this mesh: what one agent can send to another."
-  links: [NewMeshLink!]
+  graph: MeshGraphSettings
 
   """
   The routes of this mesh: how traffic is split across its versions.
-
-  A new mesh has only a draft version, so a route created here names it by leaving
-  a segment's meshVersionID out.
   """
   routes: [MeshRouteSettings!]
 }
 
 """
-One input of a mesh created with it. It names the agent a request enters at,
-either one that exists already or one of the agents created with the mesh.
+The inputs and links of a new mesh version, with the agents the version
+creates or changes. The graph is saved whole: it replaces the inputs and links
+of the mesh's latest version, rather than changing them.
+
+An agent version that exists is named by its ID. An agent this graph creates,
+or a new version of an agent this graph changes, is named by its position in
+agents, starting at 0.
 """
-input NewMeshInput {
-  name: String!
-  responses: [NewInputResponse!]
-  "An agent that exists. Give this or agentName."
-  agentID: AgentID
-  "An agent created with this mesh, by its name. Give this or agentID."
-  agentName: String
+input MeshGraphSettings {
+  """
+  The agents this graph creates, and the agents it uses at a new version made
+  from changes to one of theirs. An agent used at a version that exists needs no
+  entry. Each entry has to be named by an input or a link.
+  """
+  agents: [MeshAgentSettings!]
+
+  "Where requests enter the mesh."
+  inputs: [MeshInputSettings!]!
+
+  "What one agent of the mesh can send another."
+  links: [MeshLinkSettings!]!
+}
+
+"One agent a graph creates or changes. Give exactly one of newAgent and changedAgent."
+input MeshAgentSettings {
+  "An agent to create."
+  newAgent: NewAgent
+
+  "A new version of an agent, made from changes to one of its versions."
+  changedAgent: ChangedMeshAgent
 }
 
 """
-One link of a mesh created with it. Each end names an agent that exists
-already or one of the agents created with the mesh.
+A new version of an agent, made from changes to one of its versions. The new
+version becomes the agent's latest, as with updateAgent.
 """
-input NewMeshLink {
+input ChangedMeshAgent {
+  """
+  The version the new one is made from. A field left out of changes is copied
+  from this version, not from the agent's latest one. The graph names the new
+  version by this entry's position in agents, not by this ID: the ID still names
+  this version.
+  """
+  agentVersionID: AgentVersionID!
+
+  """
+  What changes. The name and description are the agent's own, so a change to
+  them shows wherever the agent is used.
+  """
+  changes: UpdateAgent!
+}
+
+"One input of a graph. Give exactly one of agentVersionID and agentIndex."
+input MeshInputSettings {
+  "The name of the input, unique within the mesh version."
   name: String!
-  description: String!
+
+  "What the mesh can answer a request that enters at this input with."
+  responses: [NewInputResponse!]
+
+  "The agent version a request enters at, when it exists."
+  agentVersionID: AgentVersionID
+
+  "The position in agents of the agent a request enters at."
+  agentIndex: Int
+}
+
+"""
+One link of a graph. Give exactly one of fromAgentVersionID and fromAgentIndex,
+and exactly one of toAgentVersionID and toAgentIndex. A link has to start at an
+agent an input enters at or another link reaches, and the graph can hold one
+link from one agent version to another.
+"""
+input MeshLinkSettings {
+  name: String!
+  description: String
   transfersControl: Boolean!
+
   """
   What the agent at the far end can send back. At least one is required for a
   link that does not transfer control.
   """
   responses: [NewLinkResponse!]
 
-  "The agent the link runs from. Give one of these."
-  fromAgentID: AgentID
-  fromAgentName: String
+  "The agent version the link runs from, when it exists."
+  fromAgentVersionID: AgentVersionID
+  "The position in agents of the agent the link runs from."
+  fromAgentIndex: Int
 
-  "The agent the link runs to. Give one of these."
-  toAgentID: AgentID
-  toAgentName: String
+  "The agent version the link runs to, when it exists."
+  toAgentVersionID: AgentVersionID
+  "The position in agents of the agent the link runs to."
+  toAgentIndex: Int
 }
 
+"""
+Changes to a mesh. Giving modelSetID or graph saves a new version of the mesh,
+which becomes its latest. Given alone, either one keeps the other as the latest
+version has it. The other fields are the mesh's own and make no version.
+"""
 input UpdateMesh {
   name: String
   description: String
   tags: [Tag!]
+
+  "The model set of the new version."
   modelSetID: ModelSetID
 
   """
@@ -2384,6 +2450,9 @@ input UpdateMesh {
 
   "The boundaries attached to the mesh, as a whole set."
   boundaries: [NewBoundaryMeshAssociation!]
+
+  "The whole graph of the new version."
+  graph: MeshGraphSettings
 }
 
 input MeshRouteSettings {
@@ -2400,13 +2469,6 @@ input MeshRouteSettings {
   segments: [NewRouteSegment!]!
 }
 
-input NewInput {
-  name: String!
-  responses: [NewInputResponse!]
-  agentID: AgentID
-  agent: NewMeshAgent
-}
-
 input NewAgent {
   name: String!
   description: String
@@ -2418,24 +2480,6 @@ input NewAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
 
-  mcpConnections: [NewMcpConnectionAgentAssociation!]
-  particles: [NewParticleAgentAssociation!]
-  clientTasks: [NewClientTaskAgentAssociation!]
-  skills: [NewSkillAgentAssociation!]
-  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
-}
-
-input UpdateMeshAgent {
-  name: String
-  description: String
-  tags: [Tag!]
-
-  identity: String
-  taskInstructions: String
-  modelComplexity: ModelComplexity
-  inputMessageType: SerializableTMap
-  sendThinkingToUser: Boolean
-  sendMessagesToUser: Boolean
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   clientTasks: [NewClientTaskAgentAssociation!]
@@ -2463,19 +2507,6 @@ input UpdateAgent {
   clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
-}
-
-input NewLink {
-  name: String!
-  description: String!
-  fromAgentID: AgentID!
-  fromAgentVersionID: AgentVersionID
-  toAgentID: AgentID
-  toAgentVersionID: AgentVersionID
-  toAgent: NewMeshAgent
-  transfersControl: Boolean!
-
-  responses: [NewLinkResponse!]
 }
 
 input NewMcpConnectionAgentAssociation {
@@ -2599,15 +2630,6 @@ input NewInstalledParticleMount {
   workspaceID: WorkspaceID!
 }
 
-input UpdateLink {
-  name: String
-  description: String
-  transfersControl: Boolean
-  fromAgentVersionID: AgentVersionID
-  toAgentVersionID: AgentVersionID
-  responses: [NewLinkResponse!]
-}
-
 input NewLinkResponse {
   """
   The name of the response. Must be unique within the link. This will be exposed to agents as a possible response option, so make sure it is descriptive and meaningful.
@@ -2625,18 +2647,6 @@ input NewLinkResponse {
   messageType: SerializableTMap!
 }
 
-input UpdateLinkResponse {
-  name: String
-  description: String
-  messageType: SerializableTMap
-}
-
-input UpdateInput {
-  name: String
-  agentVersionID: AgentVersionID
-  responses: [NewInputResponse!]
-}
-
 input NewInputResponse {
   """
   The name of the response. Must be unique within the input. This will be exposed to agents as a possible response option, so make sure it is descriptive and meaningful.
@@ -2652,12 +2662,6 @@ input NewInputResponse {
   The JSON schema describing the structure of the response message.
   """
   messageType: SerializableTMap!
-}
-
-input UpdateInputResponse {
-  name: String
-  description: String
-  messageType: SerializableTMap
 }
 
 input NewMcpConnection {
@@ -2838,7 +2842,10 @@ type CreateApiKeyResult {
   apiKey: ApiKey!
   "The token to send as `Authorization: Bearer <token>`. It is returned only here, when the key is created."
   token: String!
-  secret: String! @deprecated(reason: "Use token. The key ID and secret were sent as basic auth, which is deprecated.")
+  secret: String!
+    @deprecated(
+      reason: "Use token. The key ID and secret were sent as basic auth, which is deprecated."
+    )
 }
 
 input WebhookHandlerCreateInput {
@@ -3095,15 +3102,8 @@ input ModelSetRuleInput {
   matchTags: [Tag!]
 }
 
-input NewMeshAgent {
-  name: String!
-  taskInstructions: String!
-  modelComplexity: ModelComplexity!
-  inputMessageType: SerializableTMap!
-}
-
 input NewRouteSegment {
-  "The version this share of the traffic is sent to. Left out, it is the draft."
+  "The version this share of the traffic is sent to. Left out, it is the mesh's latest version."
   meshVersionID: MeshVersionID
 
   """
@@ -3138,110 +3138,46 @@ type Mutation {
 
   createAgent(input: NewAgent!): AgentVersion!
 
+  """
+  Makes a new version of an agent, which becomes its latest. With
+  updateMeshes, each mesh whose latest version uses another version of the
+  agent gets a new latest version that uses the new one in its place.
+  """
   updateAgent(
     agentID: AgentID!
     input: UpdateAgent!
-    updateDraftMeshes: Boolean
+    updateMeshes: Boolean
   ): AgentVersion!
 
   copyAgent(agentID: AgentID!): AgentVersion!
+  "Copies a mesh's latest version into a new mesh, and returns its first version."
   copyMesh(meshID: MeshID!): MeshVersion!
 
+  "Creates a mesh, and returns its first version."
   createMesh(input: NewMesh!): MeshVersion!
+
+  "Changes a mesh, and returns its latest version."
   updateMesh(meshID: MeshID!, input: UpdateMesh!): MeshVersion!
-  addMeshInput(meshID: MeshID!, input: NewInput!): Input!
-  """
-  Removes an input of the mesh's draft, and every link that no other input
-  reaches any more.
-  """
-  removeMeshInput(meshID: MeshID!, name: String!): DeleteResult!
-
-  "Adds a link to the mesh's draft. An input has to reach the agent it starts at."
-  addMeshLink(meshID: MeshID!, newLink: NewLink!): Link!
 
   """
-  Removes a link of the mesh's draft, and every link that no input reaches any
-  more.
+  Saves a new version of a mesh that uses one agent version in place of
+  another: at every input and every end of a link the latest version has at
+  agentVersionID. Returns the new version, which becomes the latest.
   """
-  removeMeshLink(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-  ): DeleteResult!
-
-  """
-  Removes a link of a mesh draft, and every link that no input reaches any
-  more.
-  """
-  removeMeshLinkByStableID(stableID: LinkStableID!): DeleteResult!
-
   updateMeshAgentVersion(
     meshID: MeshID!
     agentVersionID: AgentVersionID!
     targetAgentVersionID: AgentVersionID!
   ): MeshVersion!
 
-  updateMeshAgent(
-    meshID: MeshID!
-    agentVersionID: AgentVersionID!
-    input: UpdateMeshAgent!
-  ): AgentVersion!
-
-  updateInput(meshID: MeshID!, name: String!, input: UpdateInput!): Input!
-
-  updateLink(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    input: UpdateLink!
-  ): Link!
-
-  updateLinkByStableID(stableID: LinkStableID!, input: UpdateLink!): Link!
-
-  addInputResponse(
-    meshID: MeshID!
-    inputName: String!
-    inputResponse: NewInputResponse!
-  ): MeshVersion!
-  removeInputResponse(
-    meshID: MeshID!
-    inputName: String!
-    inputResponseName: String!
-  ): MeshVersion!
-  updateInputResponse(
-    meshID: MeshID!
-    inputName: String!
-    inputResponseName: String!
-    inputResponse: UpdateInputResponse!
+  labelMeshVersion(
+    meshVersionID: MeshVersionID!
+    label: String!
+    override: Boolean! = true
   ): MeshVersion!
 
-  addLinkResponse(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    linkResponse: NewLinkResponse!
-  ): MeshVersion!
-  removeLinkResponse(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    linkResponseName: String!
-  ): MeshVersion!
-  updateLinkResponse(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    linkResponseName: String!
-    linkResponse: UpdateLinkResponse!
-  ): MeshVersion!
-
-  labelMeshVersion(meshVersionID: MeshVersionID!, label: String!, override: Boolean! = true): MeshVersion!
   """
-  Labels the mesh's draft, which freezes it, and starts a new draft with the same configuration. Returns the frozen version. The draft is found and labeled in one transaction. If another operation replaces the draft at the same time, the mutation fails with a conflict.
-  """
-  labelMeshDraft(meshID: MeshID!, label: String!): MeshVersion!
-  """
-  Removes the label of a mesh version. The version stays frozen. If the version has no label, it is returned unchanged.
+  Removes the label of a mesh version. If the version has no label, it is returned unchanged.
   """
   unlabelMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
   labelAgentVersion(
@@ -3249,7 +3185,8 @@ type Mutation {
     label: String!
   ): AgentVersion!
 
-  createMcpConnection(input: NewMcpConnection!): McpConnection! @preparedOperation
+  createMcpConnection(input: NewMcpConnection!): McpConnection!
+    @preparedOperation
 
   updateMcpConnection(
     mcpConnectionID: McpConnectionID!
@@ -3339,11 +3276,19 @@ type Mutation {
   deleteAgentVerions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
     @deprecated(reason: "Use deleteAgentVersions.")
 
-  "Delete agent versions."
+  """
+  Deletes agent versions. Deleting an agent's latest version makes the newest
+  version left its latest. An agent's only version can't be deleted, and nor
+  can a version a mesh version uses.
+  """
   deleteAgentVersions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
 
   deleteAgents(agentIDs: [AgentID!]!): DeleteResults!
 
+  """
+  Deletes mesh versions. Deleting a mesh's latest version makes the newest
+  version left its latest. A mesh's only version can't be deleted.
+  """
   deleteMeshVersions(meshVersionIDs: [MeshVersionID!]!): DeleteResults!
 
   deleteMeshes(meshIDs: [MeshID!]!): DeleteResults!
@@ -3356,8 +3301,6 @@ type Mutation {
   conversation is left out of the result.
   """
   deleteConversations(conversationIDs: [String!]!): DeleteResults!
-
-  makeDraftMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
 
   createApiKey(
     name: String!
@@ -3374,7 +3317,8 @@ type Mutation {
 
   deleteApiKeys(apiKeyIDs: [ApiKeyID!]!): DeleteResults!
 
-  createWebhookDestination(input: NewWebhookDestination!): WebhookDestination! @preparedOperation
+  createWebhookDestination(input: NewWebhookDestination!): WebhookDestination!
+    @preparedOperation
   updateWebhookDestination(
     id: WebhookDestinationID!
     input: UpdateWebhookDestination!
@@ -3386,7 +3330,8 @@ type Mutation {
   """
   Writes a model provider, with the profiles the input names.
   """
-  createModelProvider(input: NewModelProvider!): ModelProvider! @preparedOperation
+  createModelProvider(input: NewModelProvider!): ModelProvider!
+    @preparedOperation
   """
   Changes a model provider, and with it the profiles the input names. The
   provider and every profile commit together, so a change that needs both is
@@ -3448,7 +3393,10 @@ type Mutation {
   and upload, the id of an upload holding it. Returns the parsed artifact
   with manifest details. The artifact is not yet attached to any install.
   """
-  uploadParticleArtifact(bytes: Upload @deprecated(reason: "Use upload."), upload: ID): ParticleArtifact! @preparedOperation
+  uploadParticleArtifact(
+    bytes: Upload @deprecated(reason: "Use upload.")
+    upload: ID
+  ): ParticleArtifact! @preparedOperation
 
   "Create a new installed particle backed by the given artifact. Captures credentials inline if the artifact's manifest declares the credentials capability."
   createInstalledParticle(
@@ -3480,7 +3428,9 @@ type Mutation {
   overwriteExisting is set, in which case an existing definition with the same
   name is updated instead.
   """
-  createClientTaskDefinition(input: NewClientTaskDefinition!): ClientTaskDefinition!
+  createClientTaskDefinition(
+    input: NewClientTaskDefinition!
+  ): ClientTaskDefinition!
 
   """
   Update an author-defined ClientTaskDefinition. Any subset of input fields may be
@@ -3495,7 +3445,9 @@ type Mutation {
   Delete ClientTaskDefinitions. Fails if any definition is still associated with an
   agent — remove the associations first.
   """
-  deleteClientTaskDefinitions(clientTaskDefinitionIDs: [ClientTaskDefinitionID!]!): DeleteResults!
+  deleteClientTaskDefinitions(
+    clientTaskDefinitionIDs: [ClientTaskDefinitionID!]!
+  ): DeleteResults!
 
   """
   Create a skill from a skill folder. SKILL.md is at the root of the folder or
@@ -3547,7 +3499,9 @@ type Mutation {
     folder: String!
     name: String!
     bytes: Upload!
-  ): OperationResult! @noTransaction @deprecated(reason: "Use createWorkspaceFileUpload.")
+  ): OperationResult!
+    @noTransaction
+    @deprecated(reason: "Use createWorkspaceFileUpload.")
 
   """
   Mint a short-lived URL that makes one workspace file from the bytes PUT
@@ -3687,8 +3641,13 @@ type Mutation {
 
   "Adds a client. It has no secret until createAccessPointClientSecret makes one for it."
   createAccessPointClient(input: NewAccessPointClient!): AccessPointClient!
-  updateAccessPointClient(id: AccessPointClientID!, input: UpdateAccessPointClient!): AccessPointClient!
-  deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
+  updateAccessPointClient(
+    id: AccessPointClientID!
+    input: UpdateAccessPointClient!
+  ): AccessPointClient!
+  deleteAccessPointClients(
+    accessPointClientIDs: [AccessPointClientID!]!
+  ): DeleteResults!
 
   """
   Makes a client secret. The secret is in the result and is never readable
@@ -3701,8 +3660,13 @@ type Mutation {
   the client it is for has been saved, so it can be shown when it is asked
   for. An unattached secret is discarded if nothing claims it.
   """
-  createAccessPointClientSecret(accessPointClientID: AccessPointClientID, expiresAt: Time): CreateAccessPointClientSecretResult!
-  deleteAccessPointClientSecrets(accessPointClientSecretIDs: [AccessPointClientSecretID!]!): DeleteResults!
+  createAccessPointClientSecret(
+    accessPointClientID: AccessPointClientID
+    expiresAt: Time
+  ): CreateAccessPointClientSecretResult!
+  deleteAccessPointClientSecrets(
+    accessPointClientSecretIDs: [AccessPointClientSecretID!]!
+  ): DeleteResults!
 
   """
   Replaces the key that signs the tokens an access point issues to its clients.
@@ -3710,7 +3674,10 @@ type Mutation {
   it signed until they expire, unless dropPrevious is set, in which case they
   stop working at once.
   """
-  rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
+  rotateAccessPointSigningKey(
+    accessPointID: AccessPointID!
+    dropPrevious: Boolean! = false
+  ): AccessPoint!
 
   "Saves a boundary. A boundary that isn't valid is refused with every problem found, such as an expression that doesn't compile."
   createBoundary(input: NewBoundary!): Boundary!
@@ -5793,7 +5760,7 @@ enum BoundaryCallerKind {
 
 """
 An action to explain. It names a mesh version, by meshID with exactly one of
-meshVersion, meshVersionLabel and draft, or a route, which picks a version as
+meshVersion, meshVersionLabel and latest, or a route, which picks a version as
 a conversation started on it would.
 """
 input BoundaryExplainInput {
@@ -5801,7 +5768,8 @@ input BoundaryExplainInput {
   meshID: MeshID
   meshVersion: Int
   meshVersionLabel: String
-  draft: Boolean
+  "True to name the mesh's latest version."
+  latest: Boolean
   routeID: RouteID
   "The intent of a request."
   intent: String

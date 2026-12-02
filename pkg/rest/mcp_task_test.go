@@ -46,7 +46,7 @@ func (c *meshBuildCounter) BuildMesh(*meshgraph.Graph) (*mesh.Mesh, error) {
 	return nil, nil
 }
 
-// postMCP sends one MCP request to the draft of meshID, as a client of the
+// postMCP sends one MCP request to the latest version of meshID, as a client of the
 // 2026-07-28 protocol with the Tasks extension sends it, and returns the
 // result, or the error message.
 func postMCP(t *testing.T, api *MCPAPI, meshID, method string, params map[string]any) (map[string]any, string) {
@@ -60,7 +60,7 @@ func postMCP(t *testing.T, api *MCPAPI, meshID, method string, params map[string
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/"+meshID+"/draft", strings.NewReader(string(body)))
+	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/"+meshID+"/latest", strings.NewReader(string(body)))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
 	r.Header.Set("Mcp-Protocol-Version", "2026-07-28")
@@ -142,7 +142,7 @@ func TestMCPToolCallUnderAMethodNeedingNoToolsIsRefused(t *testing.T) {
 	api := NewMCPAPI(db, &meshBuildCounter{}, store, nil, nil)
 
 	body := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","arguments":{}}}`
-	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/mesh-1/draft", strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/mesh-1/latest", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
 	r.Header.Set("Mcp-Method", "ping")
@@ -163,7 +163,7 @@ func TestMCPBatchIsRefused(t *testing.T) {
 
 	body := " \n" + `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{}}},` +
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x","arguments":{}}}]`
-	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/mesh-1/draft", strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, "/mcp/meshes/mesh-1/latest", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
 	w := httptest.NewRecorder()

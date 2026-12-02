@@ -129,7 +129,7 @@ func (m *MeshProvider) ResolveMeshVersion(ctx context.Context, meshIDStr optiona
 }
 
 // referencedVersion reads the mesh version a mesh ID with an ordinal, a label
-// or neither (the draft), or a route names.
+// or neither (the latest version), or a route names.
 func (m *MeshProvider) referencedVersion(ctx context.Context, meshIDStr optional.Optional[mesh.ID], meshOrdinal optional.Optional[int], meshVersionLabel optional.Optional[string], routeIDStr optional.Optional[mesh.RouteID]) (*configuration.MeshVersion, error) {
 	var resolvedVersion *configuration.MeshVersion
 	if meshIDStr.HasValue() {
@@ -152,7 +152,7 @@ func (m *MeshProvider) referencedVersion(ctx context.Context, meshIDStr optional
 
 			resolvedVersion = version
 		} else {
-			version, err := m.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
+			version, err := m.meshVersionQueries.GetLatestMeshVersion(ctx, meshID)
 			if err != nil {
 				return nil, err
 			}

@@ -707,7 +707,7 @@ func (q *generatedMeshQueries) createInitialMeshVersion(ctx context.Context, mes
 	_ = collectErr__
 
 	sqlText__ += "INSERT INTO "
-	sqlText__ += "mesh_version (mesh_id, model_set_id, ordinal, is_draft, created_at, updated_at) "
+	sqlText__ += "mesh_version (mesh_id, model_set_id, ordinal, is_latest, created_at, updated_at) "
 	sqlText__ += "VALUES "
 	sqlText__ += "( "
 	sqlText__ += vars__.CreatePlaceholder("mesh_id", converters.EntityIDValuer(meshID))

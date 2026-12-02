@@ -170,7 +170,7 @@ type MemoryStoreScopeResolver interface {
 }
 type MeshResolver interface {
 	Versions(ctx context.Context, obj *configuration.Mesh, first int, after *string, order model.Order, query *string) (*model.MeshVersionsConnection, error)
-	DraftVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error)
+	LatestVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error)
 	Labels(ctx context.Context, obj *configuration.Mesh) ([]string, error)
 	VersionByLabel(ctx context.Context, obj *configuration.Mesh, label string) (*configuration.MeshVersion, error)
 	MemoryStore(ctx context.Context, obj *configuration.Mesh) (*configuration.MemoryStore, error)
@@ -226,29 +226,13 @@ type MutationResolver interface {
 	UpdateRoute(ctx context.Context, routeID common.EntityID[configuration.Route], input model.UpdateRoute) (*configuration.Route, error)
 	DeleteRoutes(ctx context.Context, routeIDs []common.EntityID[configuration.Route]) (*model.DeleteResults, error)
 	CreateAgent(ctx context.Context, input model.NewAgent) (*configuration.AgentVersion, error)
-	UpdateAgent(ctx context.Context, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) (*configuration.AgentVersion, error)
+	UpdateAgent(ctx context.Context, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateMeshes *bool) (*configuration.AgentVersion, error)
 	CopyAgent(ctx context.Context, agentID common.EntityID[configuration.Agent]) (*configuration.AgentVersion, error)
 	CopyMesh(ctx context.Context, meshID common.EntityID[configuration.Mesh]) (*configuration.MeshVersion, error)
 	CreateMesh(ctx context.Context, input model.NewMesh) (*configuration.MeshVersion, error)
 	UpdateMesh(ctx context.Context, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) (*configuration.MeshVersion, error)
-	AddMeshInput(ctx context.Context, meshID common.EntityID[configuration.Mesh], input model.NewInput) (*configuration.Input, error)
-	RemoveMeshInput(ctx context.Context, meshID common.EntityID[configuration.Mesh], name string) (*model.DeleteResult, error)
-	AddMeshLink(ctx context.Context, meshID common.EntityID[configuration.Mesh], newLink model.NewLink) (*configuration.Link, error)
-	RemoveMeshLink(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) (*model.DeleteResult, error)
-	RemoveMeshLinkByStableID(ctx context.Context, stableID configuration.LinkStableID) (*model.DeleteResult, error)
 	UpdateMeshAgentVersion(ctx context.Context, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) (*configuration.MeshVersion, error)
-	UpdateMeshAgent(ctx context.Context, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) (*configuration.AgentVersion, error)
-	UpdateInput(ctx context.Context, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) (*configuration.Input, error)
-	UpdateLink(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateLink) (*configuration.Link, error)
-	UpdateLinkByStableID(ctx context.Context, stableID configuration.LinkStableID, input model.UpdateLink) (*configuration.Link, error)
-	AddInputResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) (*configuration.MeshVersion, error)
-	RemoveInputResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string) (*configuration.MeshVersion, error)
-	UpdateInputResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) (*configuration.MeshVersion, error)
-	AddLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) (*configuration.MeshVersion, error)
-	RemoveLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) (*configuration.MeshVersion, error)
-	UpdateLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) (*configuration.MeshVersion, error)
 	LabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion], label string, override bool) (*configuration.MeshVersion, error)
-	LabelMeshDraft(ctx context.Context, meshID common.EntityID[configuration.Mesh], label string) (*configuration.MeshVersion, error)
 	UnlabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error)
 	LabelAgentVersion(ctx context.Context, agentVersionID common.EntityID[configuration.AgentVersion], label string) (*configuration.AgentVersion, error)
 	CreateMcpConnection(ctx context.Context, input model.NewMcpConnection) (*configuration.McpConnection, error)
@@ -269,7 +253,6 @@ type MutationResolver interface {
 	DeleteMeshes(ctx context.Context, meshIDs []common.EntityID[configuration.Mesh]) (*model.DeleteResults, error)
 	DeleteTraces(ctx context.Context, traceIDs []common.EntityID[trace1.Trace]) (*model.DeleteResults, error)
 	DeleteConversations(ctx context.Context, conversationIDs []string) (*model.DeleteResults, error)
-	MakeDraftMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error)
 	CreateAPIKey(ctx context.Context, name string, description *string, scopes []string) (*model.CreateAPIKeyResult, error)
 	UpdateAPIKey(ctx context.Context, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) (*configuration.ApiKey, error)
 	DeleteAPIKeys(ctx context.Context, apiKeyIDs []common.EntityID[configuration.ApiKey]) (*model.DeleteResults, error)
@@ -640,118 +623,6 @@ func (ec *executionContext) field_Mesh_versions_args(ctx context.Context, rawArg
 		return nil, err
 	}
 	args["query"] = arg3
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_addInputResponse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "inputName",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["inputName"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "inputResponse",
-		func(ctx context.Context, v any) (model.NewInputResponse, error) {
-			return ec.unmarshalNNewInputResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponse(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["inputResponse"] = arg2
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_addLinkResponse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "fromAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["fromAgentVersionID"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "toAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["toAgentVersionID"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "linkResponse",
-		func(ctx context.Context, v any) (model.NewLinkResponse, error) {
-			return ec.unmarshalNNewLinkResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponse(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["linkResponse"] = arg3
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_addMeshInput_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
-		func(ctx context.Context, v any) (model.NewInput, error) {
-			return ec.unmarshalNNewInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInput(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["input"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_addMeshLink_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "newLink",
-		func(ctx context.Context, v any) (model.NewLink, error) {
-			return ec.unmarshalNNewLink2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLink(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["newLink"] = arg1
 	return args, nil
 }
 
@@ -1957,28 +1828,6 @@ func (ec *executionContext) field_Mutation_labelAgentVersion_args(ctx context.Co
 	return args, nil
 }
 
-func (ec *executionContext) field_Mutation_labelMeshDraft_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "label",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["label"] = arg1
-	return args, nil
-}
-
 func (ec *executionContext) field_Mutation_labelMeshVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2006,20 +1855,6 @@ func (ec *executionContext) field_Mutation_labelMeshVersion_args(ctx context.Con
 		return nil, err
 	}
 	args["override"] = arg2
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_makeDraftMeshVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.MeshVersion], error) {
-			return ec.unmarshalNMeshVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshVersionID"] = arg0
 	return args, nil
 }
 
@@ -2064,140 +1899,6 @@ func (ec *executionContext) field_Mutation_probeModelProfile_args(ctx context.Co
 		return nil, err
 	}
 	args["configuration"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_removeInputResponse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "inputName",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["inputName"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "inputResponseName",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["inputResponseName"] = arg2
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_removeLinkResponse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "fromAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["fromAgentVersionID"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "toAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["toAgentVersionID"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "linkResponseName",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["linkResponseName"] = arg3
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_removeMeshInput_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "name",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["name"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_removeMeshLinkByStableID_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "stableID",
-		func(ctx context.Context, v any) (configuration.LinkStableID, error) {
-			return ec.unmarshalNLinkStableID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkStableID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["stableID"] = arg0
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_removeMeshLink_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "fromAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["fromAgentVersionID"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "toAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["toAgentVersionID"] = arg2
 	return args, nil
 }
 
@@ -2374,14 +2075,14 @@ func (ec *executionContext) field_Mutation_updateAgent_args(ctx context.Context,
 		return nil, err
 	}
 	args["input"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "updateDraftMeshes",
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "updateMeshes",
 		func(ctx context.Context, v any) (*bool, error) {
 			return ec.unmarshalOBoolean2ᚖbool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["updateDraftMeshes"] = arg2
+	args["updateMeshes"] = arg2
 	return args, nil
 }
 
@@ -2489,74 +2190,6 @@ func (ec *executionContext) field_Mutation_updateEmbeddingProfile_args(ctx conte
 	return args, nil
 }
 
-func (ec *executionContext) field_Mutation_updateInputResponse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "inputName",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["inputName"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "inputResponseName",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["inputResponseName"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "inputResponse",
-		func(ctx context.Context, v any) (model.UpdateInputResponse, error) {
-			return ec.unmarshalNUpdateInputResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateInputResponse(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["inputResponse"] = arg3
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_updateInput_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "name",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["name"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "input",
-		func(ctx context.Context, v any) (model.UpdateInput, error) {
-			return ec.unmarshalNUpdateInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateInput(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["input"] = arg2
-	return args, nil
-}
-
 func (ec *executionContext) field_Mutation_updateInstalledParticle_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2568,112 +2201,6 @@ func (ec *executionContext) field_Mutation_updateInstalledParticle_args(ctx cont
 		return nil, err
 	}
 	args["input"] = arg0
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_updateLinkByStableID_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "stableID",
-		func(ctx context.Context, v any) (configuration.LinkStableID, error) {
-			return ec.unmarshalNLinkStableID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkStableID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["stableID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
-		func(ctx context.Context, v any) (model.UpdateLink, error) {
-			return ec.unmarshalNUpdateLink2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateLink(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["input"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_updateLinkResponse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "fromAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["fromAgentVersionID"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "toAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["toAgentVersionID"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "linkResponseName",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["linkResponseName"] = arg3
-	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "linkResponse",
-		func(ctx context.Context, v any) (model.UpdateLinkResponse, error) {
-			return ec.unmarshalNUpdateLinkResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateLinkResponse(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["linkResponse"] = arg4
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_updateLink_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "fromAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["fromAgentVersionID"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "toAgentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["toAgentVersionID"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "input",
-		func(ctx context.Context, v any) (model.UpdateLink, error) {
-			return ec.unmarshalNUpdateLink2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateLink(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["input"] = arg3
 	return args, nil
 }
 
@@ -2814,36 +2341,6 @@ func (ec *executionContext) field_Mutation_updateMeshAgentVersion_args(ctx conte
 		return nil, err
 	}
 	args["targetAgentVersionID"] = arg2
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_updateMeshAgent_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "meshID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.Mesh], error) {
-			return ec.unmarshalNMeshID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["meshID"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "agentVersionID",
-		func(ctx context.Context, v any) (common.EntityID[configuration.AgentVersion], error) {
-			return ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["agentVersionID"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "input",
-		func(ctx context.Context, v any) (model.UpdateMeshAgent, error) {
-			return ec.unmarshalNUpdateMeshAgent2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMeshAgent(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["input"] = arg2
 	return args, nil
 }
 
@@ -10825,29 +10322,6 @@ func (ec *executionContext) fieldContext_HttpMcpTransport_headers(_ context.Cont
 	return fc, nil
 }
 
-func (ec *executionContext) _Input_id(ctx context.Context, field graphql.CollectedField, obj *configuration.Input) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Input_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Input]) graphql.Marshaler {
-			return ec.marshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Input_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Input", field, false, false, errors.New("field of type InputID does not have child fields"))
-}
-
 func (ec *executionContext) _Input_name(ctx context.Context, field graphql.CollectedField, obj *configuration.Input) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10869,29 +10343,6 @@ func (ec *executionContext) _Input_name(ctx context.Context, field graphql.Colle
 }
 func (ec *executionContext) fieldContext_Input_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Input", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _Input_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.Input) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Input_updatedAt(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.UpdatedAt, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
-			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Input_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Input", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
 func (ec *executionContext) _Input_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.Input) (ret graphql.Marshaler) {
@@ -11068,29 +10519,6 @@ func (ec *executionContext) fieldContext_InputEdge_cursor(_ context.Context, fie
 	return graphql.NewScalarFieldContext("InputEdge", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _InputResponse_id(ctx context.Context, field graphql.CollectedField, obj *configuration.InputResponse) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_InputResponse_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.InputResponse]) graphql.Marshaler {
-			return ec.marshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_InputResponse_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("InputResponse", field, false, false, errors.New("field of type InputResponseID does not have child fields"))
-}
-
 func (ec *executionContext) _InputResponse_name(ctx context.Context, field graphql.CollectedField, obj *configuration.InputResponse) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -11158,29 +10586,6 @@ func (ec *executionContext) _InputResponse_messageType(ctx context.Context, fiel
 }
 func (ec *executionContext) fieldContext_InputResponse_messageType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("InputResponse", field, false, false, errors.New("field of type SerializableType does not have child fields"))
-}
-
-func (ec *executionContext) _InputResponse_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.InputResponse) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_InputResponse_updatedAt(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.UpdatedAt, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
-			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_InputResponse_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("InputResponse", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
 func (ec *executionContext) _InputResponse_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.InputResponse) (ret graphql.Marshaler) {
@@ -12062,52 +11467,6 @@ func (ec *executionContext) fieldContext_InstalledParticleMount_workspace(_ cont
 	return fc, nil
 }
 
-func (ec *executionContext) _Link_id(ctx context.Context, field graphql.CollectedField, obj *configuration.Link) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Link_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.Link]) graphql.Marshaler {
-			return ec.marshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Link_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Link", field, false, false, errors.New("field of type LinkID does not have child fields"))
-}
-
-func (ec *executionContext) _Link_stableID(ctx context.Context, field graphql.CollectedField, obj *configuration.Link) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Link_stableID(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.StableID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v configuration.LinkStableID) graphql.Marshaler {
-			return ec.marshalNLinkStableID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkStableID(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Link_stableID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Link", field, false, false, errors.New("field of type LinkStableID does not have child fields"))
-}
-
 func (ec *executionContext) _Link_name(ctx context.Context, field graphql.CollectedField, obj *configuration.Link) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -12175,29 +11534,6 @@ func (ec *executionContext) _Link_transfersControl(ctx context.Context, field gr
 }
 func (ec *executionContext) fieldContext_Link_transfersControl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Link", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _Link_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.Link) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Link_updatedAt(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.UpdatedAt, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
-			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Link_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Link", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
 func (ec *executionContext) _Link_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.Link) (ret graphql.Marshaler) {
@@ -12406,29 +11742,6 @@ func (ec *executionContext) fieldContext_LinkEdge_cursor(_ context.Context, fiel
 	return graphql.NewScalarFieldContext("LinkEdge", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _LinkResponse_id(ctx context.Context, field graphql.CollectedField, obj *configuration.LinkResponse) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LinkResponse_id(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v common.EntityID[configuration.LinkResponse]) graphql.Marshaler {
-			return ec.marshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_LinkResponse_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("LinkResponse", field, false, false, errors.New("field of type LinkResponseID does not have child fields"))
-}
-
 func (ec *executionContext) _LinkResponse_name(ctx context.Context, field graphql.CollectedField, obj *configuration.LinkResponse) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -12496,29 +11809,6 @@ func (ec *executionContext) _LinkResponse_messageType(ctx context.Context, field
 }
 func (ec *executionContext) fieldContext_LinkResponse_messageType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LinkResponse", field, false, false, errors.New("field of type SerializableType does not have child fields"))
-}
-
-func (ec *executionContext) _LinkResponse_updatedAt(ctx context.Context, field graphql.CollectedField, obj *configuration.LinkResponse) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_LinkResponse_updatedAt(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.UpdatedAt, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
-			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_LinkResponse_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("LinkResponse", field, false, false, errors.New("field of type Time does not have child fields"))
 }
 
 func (ec *executionContext) _LinkResponse_createdAt(ctx context.Context, field graphql.CollectedField, obj *configuration.LinkResponse) (ret graphql.Marshaler) {
@@ -19650,16 +18940,16 @@ func (ec *executionContext) fieldContext_Mesh_versions(ctx context.Context, fiel
 	return fc, nil
 }
 
-func (ec *executionContext) _Mesh_draftVersion(ctx context.Context, field graphql.CollectedField, obj *configuration.Mesh) (ret graphql.Marshaler) {
+func (ec *executionContext) _Mesh_latestVersion(ctx context.Context, field graphql.CollectedField, obj *configuration.Mesh) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mesh_draftVersion(ctx, field)
+			return ec.fieldContext_Mesh_latestVersion(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Mesh().DraftVersion(ctx, obj)
+			return ec.Resolvers.Mesh().LatestVersion(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
@@ -19669,7 +18959,7 @@ func (ec *executionContext) _Mesh_draftVersion(ctx context.Context, field graphq
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mesh_draftVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Mesh_latestVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Mesh",
 		Field:      field,
@@ -23249,7 +22539,7 @@ func (ec *executionContext) _Mutation_updateAgent(ctx context.Context, field gra
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateAgent(ctx, fc.Args["agentID"].(common.EntityID[configuration.Agent]), fc.Args["input"].(model.UpdateAgent), fc.Args["updateDraftMeshes"].(*bool))
+			return ec.Resolvers.Mutation().UpdateAgent(ctx, fc.Args["agentID"].(common.EntityID[configuration.Agent]), fc.Args["input"].(model.UpdateAgent), fc.Args["updateMeshes"].(*bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.AgentVersion) graphql.Marshaler {
@@ -23459,226 +22749,6 @@ func (ec *executionContext) fieldContext_Mutation_updateMesh(ctx context.Context
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_addMeshInput(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_addMeshInput(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().AddMeshInput(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["input"].(model.NewInput))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Input) graphql.Marshaler {
-			return ec.marshalNInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInput(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_addMeshInput(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Input(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_addMeshInput_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_removeMeshInput(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_removeMeshInput(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RemoveMeshInput(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["name"].(string))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResult) graphql.Marshaler {
-			return ec.marshalNDeleteResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResult(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_removeMeshInput(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_DeleteResult(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_removeMeshInput_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_addMeshLink(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_addMeshLink(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().AddMeshLink(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["newLink"].(model.NewLink))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Link) graphql.Marshaler {
-			return ec.marshalNLink2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLink(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_addMeshLink(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Link(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_addMeshLink_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_removeMeshLink(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_removeMeshLink(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RemoveMeshLink(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResult) graphql.Marshaler {
-			return ec.marshalNDeleteResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResult(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_removeMeshLink(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_DeleteResult(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_removeMeshLink_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_removeMeshLinkByStableID(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_removeMeshLinkByStableID(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RemoveMeshLinkByStableID(ctx, fc.Args["stableID"].(configuration.LinkStableID))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *model.DeleteResult) graphql.Marshaler {
-			return ec.marshalNDeleteResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResult(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_removeMeshLinkByStableID(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_DeleteResult(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_removeMeshLinkByStableID_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Mutation_updateMeshAgentVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -23723,446 +22793,6 @@ func (ec *executionContext) fieldContext_Mutation_updateMeshAgentVersion(ctx con
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_updateMeshAgent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_updateMeshAgent(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateMeshAgent(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["agentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["input"].(model.UpdateMeshAgent))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.AgentVersion) graphql.Marshaler {
-			return ec.marshalNAgentVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAgentVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_updateMeshAgent(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_AgentVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_updateMeshAgent_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_updateInput(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_updateInput(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateInput(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["name"].(string), fc.Args["input"].(model.UpdateInput))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Input) graphql.Marshaler {
-			return ec.marshalNInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInput(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_updateInput(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Input(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_updateInput_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_updateLink(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_updateLink(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateLink(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["input"].(model.UpdateLink))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Link) graphql.Marshaler {
-			return ec.marshalNLink2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLink(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_updateLink(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Link(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_updateLink_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_updateLinkByStableID(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_updateLinkByStableID(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateLinkByStableID(ctx, fc.Args["stableID"].(configuration.LinkStableID), fc.Args["input"].(model.UpdateLink))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.Link) graphql.Marshaler {
-			return ec.marshalNLink2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLink(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_updateLinkByStableID(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_Link(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_updateLinkByStableID_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_addInputResponse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_addInputResponse(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().AddInputResponse(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["inputName"].(string), fc.Args["inputResponse"].(model.NewInputResponse))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_addInputResponse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_addInputResponse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_removeInputResponse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_removeInputResponse(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RemoveInputResponse(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["inputName"].(string), fc.Args["inputResponseName"].(string))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_removeInputResponse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_removeInputResponse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_updateInputResponse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_updateInputResponse(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateInputResponse(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["inputName"].(string), fc.Args["inputResponseName"].(string), fc.Args["inputResponse"].(model.UpdateInputResponse))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_updateInputResponse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_updateInputResponse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_addLinkResponse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_addLinkResponse(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().AddLinkResponse(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["linkResponse"].(model.NewLinkResponse))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_addLinkResponse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_addLinkResponse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_removeLinkResponse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_removeLinkResponse(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RemoveLinkResponse(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["linkResponseName"].(string))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_removeLinkResponse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_removeLinkResponse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_updateLinkResponse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_updateLinkResponse(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UpdateLinkResponse(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), fc.Args["linkResponseName"].(string), fc.Args["linkResponse"].(model.UpdateLinkResponse))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_updateLinkResponse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_updateLinkResponse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Mutation_labelMeshVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -24201,50 +22831,6 @@ func (ec *executionContext) fieldContext_Mutation_labelMeshVersion(ctx context.C
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_labelMeshVersion_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_labelMeshDraft(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_labelMeshDraft(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().LabelMeshDraft(ctx, fc.Args["meshID"].(common.EntityID[configuration.Mesh]), fc.Args["label"].(string))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_labelMeshDraft(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_labelMeshDraft_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -25163,50 +23749,6 @@ func (ec *executionContext) fieldContext_Mutation_deleteConversations(ctx contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_deleteConversations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_makeDraftMeshVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_makeDraftMeshVersion(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().MakeDraftMeshVersion(ctx, fc.Args["meshVersionID"].(common.EntityID[configuration.MeshVersion]))
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {
-			return ec.marshalNMeshVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐMeshVersion(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_makeDraftMeshVersion(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_MeshVersion(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_makeDraftMeshVersion_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -39415,7 +37957,7 @@ func (ec *executionContext) unmarshalInputBoundaryExplainInput(ctx context.Conte
 		asMap["conversationTracing"] = true
 	}
 
-	fieldsInOrder := [...]string{"action", "meshID", "meshVersion", "meshVersionLabel", "draft", "routeID", "intent", "conversationTags", "conversationExternalID", "conversationTracing", "requestTags", "skillID", "tool", "memoryProfileID", "memorySearchName", "arguments", "accessPointID", "caller"}
+	fieldsInOrder := [...]string{"action", "meshID", "meshVersion", "meshVersionLabel", "latest", "routeID", "intent", "conversationTags", "conversationExternalID", "conversationTracing", "requestTags", "skillID", "tool", "memoryProfileID", "memorySearchName", "arguments", "accessPointID", "caller"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -39450,13 +37992,13 @@ func (ec *executionContext) unmarshalInputBoundaryExplainInput(ctx context.Conte
 				return it, err
 			}
 			it.MeshVersionLabel = graphql.OmittableOf(data)
-		case "draft":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("draft"))
+		case "latest":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("latest"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Draft = graphql.OmittableOf(data)
+			it.Latest = graphql.OmittableOf(data)
 		case "routeID":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("routeID"))
 			data, err := ec.unmarshalORouteID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
@@ -39766,6 +38308,43 @@ func (ec *executionContext) unmarshalInputBoundaryToolInput(ctx context.Context,
 				return it, err
 			}
 			it.MemoryOperation = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputChangedMeshAgent(ctx context.Context, obj any) (model.ChangedMeshAgent, error) {
+	var it model.ChangedMeshAgent
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"agentVersionID", "changes"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "agentVersionID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentVersionID"))
+			data, err := ec.unmarshalNAgentVersionID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AgentVersionID = data
+		case "changes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("changes"))
+			data, err := ec.unmarshalNUpdateAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateAgent(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Changes = data
 		}
 	}
 	return it, nil
@@ -40965,6 +39544,217 @@ func (ec *executionContext) unmarshalInputMemoryWriteToolInput(ctx context.Conte
 				return it, err
 			}
 			it.TagMappings = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMeshAgentSettings(ctx context.Context, obj any) (model.MeshAgentSettings, error) {
+	var it model.MeshAgentSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"newAgent", "changedAgent"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "newAgent":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("newAgent"))
+			data, err := ec.unmarshalONewAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.NewAgent = graphql.OmittableOf(data)
+		case "changedAgent":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("changedAgent"))
+			data, err := ec.unmarshalOChangedMeshAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐChangedMeshAgent(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ChangedAgent = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMeshGraphSettings(ctx context.Context, obj any) (model.MeshGraphSettings, error) {
+	var it model.MeshGraphSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"agents", "inputs", "links"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "agents":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agents"))
+			data, err := ec.unmarshalOMeshAgentSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshAgentSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Agents = graphql.OmittableOf(data)
+		case "inputs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("inputs"))
+			data, err := ec.unmarshalNMeshInputSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshInputSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Inputs = data
+		case "links":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("links"))
+			data, err := ec.unmarshalNMeshLinkSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshLinkSettingsᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Links = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMeshInputSettings(ctx context.Context, obj any) (model.MeshInputSettings, error) {
+	var it model.MeshInputSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "responses", "agentVersionID", "agentIndex"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "responses":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
+			data, err := ec.unmarshalONewInputResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponseᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Responses = graphql.OmittableOf(data)
+		case "agentVersionID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentVersionID"))
+			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AgentVersionID = graphql.OmittableOf(data)
+		case "agentIndex":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentIndex"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AgentIndex = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputMeshLinkSettings(ctx context.Context, obj any) (model.MeshLinkSettings, error) {
+	var it model.MeshLinkSettings
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "transfersControl", "responses", "fromAgentVersionID", "fromAgentIndex", "toAgentVersionID", "toAgentIndex"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = graphql.OmittableOf(data)
+		case "transfersControl":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("transfersControl"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TransfersControl = data
+		case "responses":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
+			data, err := ec.unmarshalONewLinkResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponseᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Responses = graphql.OmittableOf(data)
+		case "fromAgentVersionID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentVersionID"))
+			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.FromAgentVersionID = graphql.OmittableOf(data)
+		case "fromAgentIndex":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentIndex"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.FromAgentIndex = graphql.OmittableOf(data)
+		case "toAgentVersionID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentVersionID"))
+			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ToAgentVersionID = graphql.OmittableOf(data)
+		case "toAgentIndex":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentIndex"))
+			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ToAgentIndex = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -42202,57 +40992,6 @@ func (ec *executionContext) unmarshalInputNewEmbeddingProfile(ctx context.Contex
 	return it, nil
 }
 
-func (ec *executionContext) unmarshalInputNewInput(ctx context.Context, obj any) (model.NewInput, error) {
-	var it model.NewInput
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "responses", "agentID", "agent"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = data
-		case "responses":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
-			data, err := ec.unmarshalONewInputResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponseᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Responses = graphql.OmittableOf(data)
-		case "agentID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentID"))
-			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AgentID = graphql.OmittableOf(data)
-		case "agent":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agent"))
-			data, err := ec.unmarshalONewMeshAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshAgent(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Agent = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
 func (ec *executionContext) unmarshalInputNewInputResponse(ctx context.Context, obj any) (model.NewInputResponse, error) {
 	var it model.NewInputResponse
 	if obj == nil {
@@ -42329,92 +41068,6 @@ func (ec *executionContext) unmarshalInputNewInstalledParticleMount(ctx context.
 				return it, err
 			}
 			it.WorkspaceID = data
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputNewLink(ctx context.Context, obj any) (model.NewLink, error) {
-	var it model.NewLink
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "description", "fromAgentID", "fromAgentVersionID", "toAgentID", "toAgentVersionID", "toAgent", "transfersControl", "responses"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = data
-		case "description":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Description = data
-		case "fromAgentID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentID"))
-			data, err := ec.unmarshalNAgentID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.FromAgentID = data
-		case "fromAgentVersionID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentVersionID"))
-			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.FromAgentVersionID = graphql.OmittableOf(data)
-		case "toAgentID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentID"))
-			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ToAgentID = graphql.OmittableOf(data)
-		case "toAgentVersionID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentVersionID"))
-			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ToAgentVersionID = graphql.OmittableOf(data)
-		case "toAgent":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgent"))
-			data, err := ec.unmarshalONewMeshAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshAgent(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ToAgent = graphql.OmittableOf(data)
-		case "transfersControl":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("transfersControl"))
-			data, err := ec.unmarshalNBoolean2bool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.TransfersControl = data
-		case "responses":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
-			data, err := ec.unmarshalONewLinkResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponseᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Responses = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -43012,7 +41665,7 @@ func (ec *executionContext) unmarshalInputNewMesh(ctx context.Context, obj any) 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "boundaries", "agents", "inputs", "links", "routes"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "boundaries", "graph", "routes"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -43061,27 +41714,13 @@ func (ec *executionContext) unmarshalInputNewMesh(ctx context.Context, obj any) 
 				return it, err
 			}
 			it.Boundaries = graphql.OmittableOf(data)
-		case "agents":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agents"))
-			data, err := ec.unmarshalONewAgent2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgentᚄ(ctx, v)
+		case "graph":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("graph"))
+			data, err := ec.unmarshalOMeshGraphSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshGraphSettings(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Agents = graphql.OmittableOf(data)
-		case "inputs":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("inputs"))
-			data, err := ec.unmarshalONewMeshInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInputᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Inputs = graphql.OmittableOf(data)
-		case "links":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("links"))
-			data, err := ec.unmarshalONewMeshLink2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLinkᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Links = graphql.OmittableOf(data)
+			it.Graph = graphql.OmittableOf(data)
 		case "routes":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("routes"))
 			data, err := ec.unmarshalOMeshRouteSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshRouteSettingsᚄ(ctx, v)
@@ -43089,187 +41728,6 @@ func (ec *executionContext) unmarshalInputNewMesh(ctx context.Context, obj any) 
 				return it, err
 			}
 			it.Routes = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputNewMeshAgent(ctx context.Context, obj any) (model.NewMeshAgent, error) {
-	var it model.NewMeshAgent
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "taskInstructions", "modelComplexity", "inputMessageType"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = data
-		case "taskInstructions":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("taskInstructions"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.TaskInstructions = data
-		case "modelComplexity":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modelComplexity"))
-			data, err := ec.unmarshalNModelComplexity2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋruntimeᚋmodelᚐComplexity(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ModelComplexity = data
-		case "inputMessageType":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("inputMessageType"))
-			data, err := ec.unmarshalNSerializableTMap2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋserializableᚐTMap(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.InputMessageType = data
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputNewMeshInput(ctx context.Context, obj any) (model.NewMeshInput, error) {
-	var it model.NewMeshInput
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "responses", "agentID", "agentName"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = data
-		case "responses":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
-			data, err := ec.unmarshalONewInputResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponseᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Responses = graphql.OmittableOf(data)
-		case "agentID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentID"))
-			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AgentID = graphql.OmittableOf(data)
-		case "agentName":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentName"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AgentName = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputNewMeshLink(ctx context.Context, obj any) (model.NewMeshLink, error) {
-	var it model.NewMeshLink
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "description", "transfersControl", "responses", "fromAgentID", "fromAgentName", "toAgentID", "toAgentName"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = data
-		case "description":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Description = data
-		case "transfersControl":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("transfersControl"))
-			data, err := ec.unmarshalNBoolean2bool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.TransfersControl = data
-		case "responses":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
-			data, err := ec.unmarshalONewLinkResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponseᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Responses = graphql.OmittableOf(data)
-		case "fromAgentID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentID"))
-			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.FromAgentID = graphql.OmittableOf(data)
-		case "fromAgentName":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentName"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.FromAgentName = graphql.OmittableOf(data)
-		case "toAgentID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentID"))
-			data, err := ec.unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ToAgentID = graphql.OmittableOf(data)
-		case "toAgentName":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentName"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ToAgentName = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -44595,94 +43053,6 @@ func (ec *executionContext) unmarshalInputUpdateEmbeddingProfile(ctx context.Con
 	return it, nil
 }
 
-func (ec *executionContext) unmarshalInputUpdateInput(ctx context.Context, obj any) (model.UpdateInput, error) {
-	var it model.UpdateInput
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "agentVersionID", "responses"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = graphql.OmittableOf(data)
-		case "agentVersionID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("agentVersionID"))
-			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AgentVersionID = graphql.OmittableOf(data)
-		case "responses":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
-			data, err := ec.unmarshalONewInputResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponseᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Responses = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputUpdateInputResponse(ctx context.Context, obj any) (model.UpdateInputResponse, error) {
-	var it model.UpdateInputResponse
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "description", "messageType"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = graphql.OmittableOf(data)
-		case "description":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Description = graphql.OmittableOf(data)
-		case "messageType":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("messageType"))
-			data, err := ec.unmarshalOSerializableTMap2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋserializableᚐTMap(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MessageType = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
 func (ec *executionContext) unmarshalInputUpdateInstalledParticleInput(ctx context.Context, obj any) (model.UpdateInstalledParticleInput, error) {
 	var it model.UpdateInstalledParticleInput
 	if obj == nil {
@@ -44743,115 +43113,6 @@ func (ec *executionContext) unmarshalInputUpdateInstalledParticleInput(ctx conte
 				return it, err
 			}
 			it.Mounts = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputUpdateLink(ctx context.Context, obj any) (model.UpdateLink, error) {
-	var it model.UpdateLink
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "description", "transfersControl", "fromAgentVersionID", "toAgentVersionID", "responses"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = graphql.OmittableOf(data)
-		case "description":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Description = graphql.OmittableOf(data)
-		case "transfersControl":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("transfersControl"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.TransfersControl = graphql.OmittableOf(data)
-		case "fromAgentVersionID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fromAgentVersionID"))
-			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.FromAgentVersionID = graphql.OmittableOf(data)
-		case "toAgentVersionID":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("toAgentVersionID"))
-			data, err := ec.unmarshalOAgentVersionID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ToAgentVersionID = graphql.OmittableOf(data)
-		case "responses":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("responses"))
-			data, err := ec.unmarshalONewLinkResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponseᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Responses = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputUpdateLinkResponse(ctx context.Context, obj any) (model.UpdateLinkResponse, error) {
-	var it model.UpdateLinkResponse
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "description", "messageType"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = graphql.OmittableOf(data)
-		case "description":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Description = graphql.OmittableOf(data)
-		case "messageType":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("messageType"))
-			data, err := ec.unmarshalOSerializableTMap2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋserializableᚐTMap(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MessageType = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -45198,7 +43459,7 @@ func (ec *executionContext) unmarshalInputUpdateMesh(ctx context.Context, obj an
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "routes", "boundaries"}
+	fieldsInOrder := [...]string{"name", "description", "tags", "modelSetID", "memoryStoreID", "routes", "boundaries", "graph"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -45254,127 +43515,13 @@ func (ec *executionContext) unmarshalInputUpdateMesh(ctx context.Context, obj an
 				return it, err
 			}
 			it.Boundaries = graphql.OmittableOf(data)
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputUpdateMeshAgent(ctx context.Context, obj any) (model.UpdateMeshAgent, error) {
-	var it model.UpdateMeshAgent
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "description", "tags", "identity", "taskInstructions", "modelComplexity", "inputMessageType", "sendThinkingToUser", "sendMessagesToUser", "mcpConnections", "particles", "clientTasks", "skills", "memoryInteractionProfiles"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+		case "graph":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("graph"))
+			data, err := ec.unmarshalOMeshGraphSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshGraphSettings(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Name = graphql.OmittableOf(data)
-		case "description":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Description = graphql.OmittableOf(data)
-		case "tags":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tags"))
-			data, err := ec.unmarshalOTag2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐTagᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Tags = graphql.OmittableOf(data)
-		case "identity":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("identity"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Identity = graphql.OmittableOf(data)
-		case "taskInstructions":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("taskInstructions"))
-			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.TaskInstructions = graphql.OmittableOf(data)
-		case "modelComplexity":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modelComplexity"))
-			data, err := ec.unmarshalOModelComplexity2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋruntimeᚋmodelᚐComplexity(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ModelComplexity = graphql.OmittableOf(data)
-		case "inputMessageType":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("inputMessageType"))
-			data, err := ec.unmarshalOSerializableTMap2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋserializableᚐTMap(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.InputMessageType = graphql.OmittableOf(data)
-		case "sendThinkingToUser":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sendThinkingToUser"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.SendThinkingToUser = graphql.OmittableOf(data)
-		case "sendMessagesToUser":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sendMessagesToUser"))
-			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.SendMessagesToUser = graphql.OmittableOf(data)
-		case "mcpConnections":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mcpConnections"))
-			data, err := ec.unmarshalONewMcpConnectionAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMcpConnectionAgentAssociationᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.McpConnections = graphql.OmittableOf(data)
-		case "particles":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("particles"))
-			data, err := ec.unmarshalONewParticleAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewParticleAgentAssociationᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Particles = graphql.OmittableOf(data)
-		case "clientTasks":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("clientTasks"))
-			data, err := ec.unmarshalONewClientTaskAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewClientTaskAgentAssociationᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ClientTasks = graphql.OmittableOf(data)
-		case "skills":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("skills"))
-			data, err := ec.unmarshalONewSkillAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewSkillAgentAssociationᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Skills = graphql.OmittableOf(data)
-		case "memoryInteractionProfiles":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("memoryInteractionProfiles"))
-			data, err := ec.unmarshalONewMemoryInteractionProfileAgentAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryInteractionProfileAgentAssociationᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MemoryInteractionProfiles = graphql.OmittableOf(data)
+			it.Graph = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -49690,18 +47837,8 @@ func (ec *executionContext) _Input(ctx context.Context, sel ast.SelectionSet, ob
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Input")
-		case "id":
-			out.Values[i] = ec._Input_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
 		case "name":
 			out.Values[i] = ec._Input_name(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "updatedAt":
-			out.Values[i] = ec._Input_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -49896,11 +48033,6 @@ func (ec *executionContext) _InputResponse(ctx context.Context, sel ast.Selectio
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("InputResponse")
-		case "id":
-			out.Values[i] = ec._InputResponse_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "name":
 			out.Values[i] = ec._InputResponse_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -49913,11 +48045,6 @@ func (ec *executionContext) _InputResponse(ctx context.Context, sel ast.Selectio
 			}
 		case "messageType":
 			out.Values[i] = ec._InputResponse_messageType(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updatedAt":
-			out.Values[i] = ec._InputResponse_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -50668,16 +48795,6 @@ func (ec *executionContext) _Link(ctx context.Context, sel ast.SelectionSet, obj
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Link")
-		case "id":
-			out.Values[i] = ec._Link_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "stableID":
-			out.Values[i] = ec._Link_stableID(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
 		case "name":
 			out.Values[i] = ec._Link_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -50687,11 +48804,6 @@ func (ec *executionContext) _Link(ctx context.Context, sel ast.SelectionSet, obj
 			out.Values[i] = ec._Link_description(ctx, field, obj)
 		case "transfersControl":
 			out.Values[i] = ec._Link_transfersControl(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
-		case "updatedAt":
-			out.Values[i] = ec._Link_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -50922,11 +49034,6 @@ func (ec *executionContext) _LinkResponse(ctx context.Context, sel ast.Selection
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("LinkResponse")
-		case "id":
-			out.Values[i] = ec._LinkResponse_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "name":
 			out.Values[i] = ec._LinkResponse_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -50939,11 +49046,6 @@ func (ec *executionContext) _LinkResponse(ctx context.Context, sel ast.Selection
 			}
 		case "messageType":
 			out.Values[i] = ec._LinkResponse_messageType(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updatedAt":
-			out.Values[i] = ec._LinkResponse_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -54678,7 +52780,7 @@ func (ec *executionContext) _Mesh(ctx context.Context, sel ast.SelectionSet, obj
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-		case "draftVersion":
+		case "latestVersion":
 			field := field
 
 			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
@@ -54687,7 +52789,7 @@ func (ec *executionContext) _Mesh(ctx context.Context, sel ast.SelectionSet, obj
 						ec.Error(ctx, ec.Recover(ctx, r))
 					}
 				}()
-				res = ec._Mesh_draftVersion(ctx, field, obj)
+				res = ec._Mesh_latestVersion(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -57333,41 +55435,6 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "addMeshInput":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_addMeshInput(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "removeMeshInput":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_removeMeshInput(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "addMeshLink":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_addMeshLink(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "removeMeshLink":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_removeMeshLink(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "removeMeshLinkByStableID":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_removeMeshLinkByStableID(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "updateMeshAgentVersion":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_updateMeshAgentVersion(ctx, field)
@@ -57375,86 +55442,9 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "updateMeshAgent":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_updateMeshAgent(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updateInput":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_updateInput(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updateLink":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_updateLink(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updateLinkByStableID":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_updateLinkByStableID(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "addInputResponse":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_addInputResponse(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "removeInputResponse":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_removeInputResponse(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updateInputResponse":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_updateInputResponse(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "addLinkResponse":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_addLinkResponse(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "removeLinkResponse":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_removeLinkResponse(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "updateLinkResponse":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_updateLinkResponse(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "labelMeshVersion":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_labelMeshVersion(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "labelMeshDraft":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_labelMeshDraft(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -57595,13 +55585,6 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "deleteConversations":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deleteConversations(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "makeDraftMeshVersion":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_makeDraftMeshVersion(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -66102,20 +64085,6 @@ func (ec *executionContext) unmarshalNCreateInstalledParticleInput2githubᚗcom�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) marshalNDeleteResult2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResult(ctx context.Context, sel ast.SelectionSet, v model.DeleteResult) graphql.Marshaler {
-	return ec._DeleteResult(ctx, sel, &v)
-}
-
-func (ec *executionContext) marshalNDeleteResult2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResult(ctx context.Context, sel ast.SelectionSet, v *model.DeleteResult) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._DeleteResult(ctx, sel, v)
-}
-
 func (ec *executionContext) marshalNDeleteResults2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐDeleteResults(ctx context.Context, sel ast.SelectionSet, v model.DeleteResults) graphql.Marshaler {
 	return ec._DeleteResults(ctx, sel, &v)
 }
@@ -66361,10 +64330,6 @@ func (ec *executionContext) marshalNHTTPHeader2ᚖgithubᚗcomᚋpartiteᚑaiᚋ
 	return ec._HTTPHeader(ctx, sel, v)
 }
 
-func (ec *executionContext) marshalNInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInput(ctx context.Context, sel ast.SelectionSet, v configuration.Input) graphql.Marshaler {
-	return ec._Input(ctx, sel, &v)
-}
-
 func (ec *executionContext) marshalNInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInputᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.Input) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -66427,16 +64392,6 @@ func (ec *executionContext) marshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmesh�
 	return v
 }
 
-func (ec *executionContext) unmarshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.Input], error) {
-	var res common.EntityID[configuration.Input]
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNInputID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.Input]) graphql.Marshaler {
-	return v
-}
-
 func (ec *executionContext) marshalNInputResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐInputResponseᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.InputResponse) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -66470,16 +64425,6 @@ func (ec *executionContext) unmarshalNInputResponseID2githubᚗcomᚋpartiteᚑa
 }
 
 func (ec *executionContext) marshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.InputResponse]) graphql.Marshaler {
-	return v
-}
-
-func (ec *executionContext) unmarshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.InputResponse], error) {
-	var res common.EntityID[configuration.InputResponse]
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNInputResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.InputResponse]) graphql.Marshaler {
 	return v
 }
 
@@ -66731,10 +64676,6 @@ func (ec *executionContext) marshalNJSON2ᚕinterfaceᚄ(ctx context.Context, se
 	return ret
 }
 
-func (ec *executionContext) marshalNLink2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLink(ctx context.Context, sel ast.SelectionSet, v configuration.Link) graphql.Marshaler {
-	return ec._Link(ctx, sel, &v)
-}
-
 func (ec *executionContext) marshalNLink2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.Link) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -66797,16 +64738,6 @@ func (ec *executionContext) marshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋ
 	return v
 }
 
-func (ec *executionContext) unmarshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.Link], error) {
-	var res common.EntityID[configuration.Link]
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNLinkID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.Link]) graphql.Marshaler {
-	return v
-}
-
 func (ec *executionContext) marshalNLinkResponse2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkResponseᚄ(ctx context.Context, sel ast.SelectionSet, v []*configuration.LinkResponse) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -66840,16 +64771,6 @@ func (ec *executionContext) unmarshalNLinkResponseID2githubᚗcomᚋpartiteᚑai
 }
 
 func (ec *executionContext) marshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEncodedID(ctx context.Context, sel ast.SelectionSet, v common.EncodedID[configuration.LinkResponse]) graphql.Marshaler {
-	return v
-}
-
-func (ec *executionContext) unmarshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (common.EntityID[configuration.LinkResponse], error) {
-	var res common.EntityID[configuration.LinkResponse]
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNLinkResponseID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v common.EntityID[configuration.LinkResponse]) graphql.Marshaler {
 	return v
 }
 
@@ -66891,16 +64812,6 @@ func (ec *executionContext) marshalNLinkSnapshot2ᚕgithubᚗcomᚋpartiteᚑai�
 	}
 
 	return ret
-}
-
-func (ec *executionContext) unmarshalNLinkStableID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkStableID(ctx context.Context, v any) (configuration.LinkStableID, error) {
-	var res configuration.LinkStableID
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNLinkStableID2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐLinkStableID(ctx context.Context, sel ast.SelectionSet, v configuration.LinkStableID) graphql.Marshaler {
-	return v
 }
 
 func (ec *executionContext) marshalNListedModel2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐListedModelᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ListedModel) graphql.Marshaler {
@@ -68371,6 +66282,11 @@ func (ec *executionContext) marshalNMesh2ᚖgithubᚗcomᚋpartiteᚑaiᚋmesh�
 	return ec._Mesh(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNMeshAgentSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshAgentSettings(ctx context.Context, v any) (*model.MeshAgentSettings, error) {
+	res, err := ec.unmarshalInputMeshAgentSettings(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalNMeshEdge2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.MeshEdge) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -68445,6 +66361,46 @@ func (ec *executionContext) marshalNMeshID2ᚕgithubᚗcomᚋpartiteᚑaiᚋmesh
 	}
 
 	return ret
+}
+
+func (ec *executionContext) unmarshalNMeshInputSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshInputSettingsᚄ(ctx context.Context, v any) ([]*model.MeshInputSettings, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MeshInputSettings, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMeshInputSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshInputSettings(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNMeshInputSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshInputSettings(ctx context.Context, v any) (*model.MeshInputSettings, error) {
+	res, err := ec.unmarshalInputMeshInputSettings(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNMeshLinkSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshLinkSettingsᚄ(ctx context.Context, v any) ([]*model.MeshLinkSettings, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MeshLinkSettings, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMeshLinkSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshLinkSettings(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNMeshLinkSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshLinkSettings(ctx context.Context, v any) (*model.MeshLinkSettings, error) {
+	res, err := ec.unmarshalInputMeshLinkSettings(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNMeshOrderBy2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshOrderBy(ctx context.Context, v any) (model.MeshOrderBy, error) {
@@ -69092,11 +67048,6 @@ func (ec *executionContext) unmarshalNNewAgent2githubᚗcomᚋpartiteᚑaiᚋmes
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) unmarshalNNewAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx context.Context, v any) (*model.NewAgent, error) {
-	res, err := ec.unmarshalInputNewAgent(ctx, v)
-	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
 func (ec *executionContext) unmarshalNNewBoundary2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewBoundary(ctx context.Context, v any) (model.NewBoundary, error) {
 	res, err := ec.unmarshalInputNewBoundary(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -69132,16 +67083,6 @@ func (ec *executionContext) unmarshalNNewEmbeddingProfile2ᚖgithubᚗcomᚋpart
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) unmarshalNNewInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInput(ctx context.Context, v any) (model.NewInput, error) {
-	res, err := ec.unmarshalInputNewInput(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNNewInputResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponse(ctx context.Context, v any) (model.NewInputResponse, error) {
-	res, err := ec.unmarshalInputNewInputResponse(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
 func (ec *executionContext) unmarshalNNewInputResponse2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInputResponse(ctx context.Context, v any) (*model.NewInputResponse, error) {
 	res, err := ec.unmarshalInputNewInputResponse(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
@@ -69165,16 +67106,6 @@ func (ec *executionContext) unmarshalNNewInstalledParticleMount2ᚕᚖgithubᚗc
 func (ec *executionContext) unmarshalNNewInstalledParticleMount2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewInstalledParticleMount(ctx context.Context, v any) (*model.NewInstalledParticleMount, error) {
 	res, err := ec.unmarshalInputNewInstalledParticleMount(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNNewLink2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLink(ctx context.Context, v any) (model.NewLink, error) {
-	res, err := ec.unmarshalInputNewLink(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNNewLinkResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponse(ctx context.Context, v any) (model.NewLinkResponse, error) {
-	res, err := ec.unmarshalInputNewLinkResponse(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNNewLinkResponse2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewLinkResponse(ctx context.Context, v any) (*model.NewLinkResponse, error) {
@@ -69244,16 +67175,6 @@ func (ec *executionContext) unmarshalNNewMemoryStoreScope2ᚖgithubᚗcomᚋpart
 func (ec *executionContext) unmarshalNNewMesh2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMesh(ctx context.Context, v any) (model.NewMesh, error) {
 	res, err := ec.unmarshalInputNewMesh(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNNewMeshInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInput(ctx context.Context, v any) (*model.NewMeshInput, error) {
-	res, err := ec.unmarshalInputNewMeshInput(ctx, v)
-	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNNewMeshLink2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLink(ctx context.Context, v any) (*model.NewMeshLink, error) {
-	res, err := ec.unmarshalInputNewMeshLink(ctx, v)
-	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNNewModelProfile2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewModelProfile(ctx context.Context, v any) (model.NewModelProfile, error) {
@@ -70648,6 +68569,11 @@ func (ec *executionContext) unmarshalNUpdateAgent2githubᚗcomᚋpartiteᚑaiᚋ
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNUpdateAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateAgent(ctx context.Context, v any) (*model.UpdateAgent, error) {
+	res, err := ec.unmarshalInputUpdateAgent(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNUpdateBoundary2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateBoundary(ctx context.Context, v any) (model.UpdateBoundary, error) {
 	res, err := ec.unmarshalInputUpdateBoundary(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -70668,28 +68594,8 @@ func (ec *executionContext) unmarshalNUpdateEmbeddingProfile2ᚖgithubᚗcomᚋp
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) unmarshalNUpdateInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateInput(ctx context.Context, v any) (model.UpdateInput, error) {
-	res, err := ec.unmarshalInputUpdateInput(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNUpdateInputResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateInputResponse(ctx context.Context, v any) (model.UpdateInputResponse, error) {
-	res, err := ec.unmarshalInputUpdateInputResponse(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
 func (ec *executionContext) unmarshalNUpdateInstalledParticleInput2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateInstalledParticleInput(ctx context.Context, v any) (model.UpdateInstalledParticleInput, error) {
 	res, err := ec.unmarshalInputUpdateInstalledParticleInput(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNUpdateLink2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateLink(ctx context.Context, v any) (model.UpdateLink, error) {
-	res, err := ec.unmarshalInputUpdateLink(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNUpdateLinkResponse2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateLinkResponse(ctx context.Context, v any) (model.UpdateLinkResponse, error) {
-	res, err := ec.unmarshalInputUpdateLinkResponse(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -70715,11 +68621,6 @@ func (ec *executionContext) unmarshalNUpdateMemoryStoreScope2ᚖgithubᚗcomᚋp
 
 func (ec *executionContext) unmarshalNUpdateMesh2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMesh(ctx context.Context, v any) (model.UpdateMesh, error) {
 	res, err := ec.unmarshalInputUpdateMesh(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNUpdateMeshAgent2githubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐUpdateMeshAgent(ctx context.Context, v any) (model.UpdateMeshAgent, error) {
-	res, err := ec.unmarshalInputUpdateMeshAgent(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -71322,22 +69223,6 @@ func (ec *executionContext) marshalOAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmesh�
 	return ec._Agent(ctx, sel, v)
 }
 
-func (ec *executionContext) unmarshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.Agent], error) {
-	if v == nil {
-		return nil, nil
-	}
-	var res = new(common.EntityID[configuration.Agent])
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalOAgentID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, sel ast.SelectionSet, v *common.EntityID[configuration.Agent]) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	return v
-}
-
 func (ec *executionContext) marshalOAgentVersion2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐAgentVersion(ctx context.Context, sel ast.SelectionSet, v *configuration.AgentVersion) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -71490,6 +69375,14 @@ func (ec *executionContext) unmarshalOBoundaryToolInput2ᚖgithubᚗcomᚋpartit
 		return nil, nil
 	}
 	res, err := ec.unmarshalInputBoundaryToolInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOChangedMeshAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐChangedMeshAgent(ctx context.Context, v any) (*model.ChangedMeshAgent, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputChangedMeshAgent(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -72261,6 +70154,32 @@ func (ec *executionContext) marshalOMesh2ᚖgithubᚗcomᚋpartiteᚑaiᚋmesh�
 	return ec._Mesh(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalOMeshAgentSettings2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshAgentSettingsᚄ(ctx context.Context, v any) ([]*model.MeshAgentSettings, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.MeshAgentSettings, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNMeshAgentSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshAgentSettings(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOMeshGraphSettings2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐMeshGraphSettings(ctx context.Context, v any) (*model.MeshGraphSettings, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputMeshGraphSettings(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalOMeshID2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋcommonᚐEntityID(ctx context.Context, v any) (*common.EntityID[configuration.Mesh], error) {
 	if v == nil {
 		return nil, nil
@@ -72605,22 +70524,12 @@ func (ec *executionContext) unmarshalONewAccessPointClientSettings2ᚕᚖgithub�
 	return res, nil
 }
 
-func (ec *executionContext) unmarshalONewAgent2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgentᚄ(ctx context.Context, v any) ([]*model.NewAgent, error) {
+func (ec *executionContext) unmarshalONewAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx context.Context, v any) (*model.NewAgent, error) {
 	if v == nil {
 		return nil, nil
 	}
-	var vSlice []any
-	vSlice = graphql.CoerceList(v)
-	var err error
-	res := make([]*model.NewAgent, len(vSlice))
-	for i := range vSlice {
-		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
-		res[i], err = ec.unmarshalNNewAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewAgent(ctx, vSlice[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return res, nil
+	res, err := ec.unmarshalInputNewAgent(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalONewBoundaryAccessPointAssociation2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewBoundaryAccessPointAssociationᚄ(ctx context.Context, v any) ([]*model.NewBoundaryAccessPointAssociation, error) {
@@ -72796,50 +70705,6 @@ func (ec *executionContext) unmarshalONewMemoryStoreScope2ᚕᚖgithubᚗcomᚋp
 	for i := range vSlice {
 		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
 		res[i], err = ec.unmarshalNNewMemoryStoreScope2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMemoryStoreScope(ctx, vSlice[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return res, nil
-}
-
-func (ec *executionContext) unmarshalONewMeshAgent2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshAgent(ctx context.Context, v any) (*model.NewMeshAgent, error) {
-	if v == nil {
-		return nil, nil
-	}
-	res, err := ec.unmarshalInputNewMeshAgent(ctx, v)
-	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalONewMeshInput2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInputᚄ(ctx context.Context, v any) ([]*model.NewMeshInput, error) {
-	if v == nil {
-		return nil, nil
-	}
-	var vSlice []any
-	vSlice = graphql.CoerceList(v)
-	var err error
-	res := make([]*model.NewMeshInput, len(vSlice))
-	for i := range vSlice {
-		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
-		res[i], err = ec.unmarshalNNewMeshInput2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshInput(ctx, vSlice[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return res, nil
-}
-
-func (ec *executionContext) unmarshalONewMeshLink2ᚕᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLinkᚄ(ctx context.Context, v any) ([]*model.NewMeshLink, error) {
-	if v == nil {
-		return nil, nil
-	}
-	var vSlice []any
-	vSlice = graphql.CoerceList(v)
-	var err error
-	res := make([]*model.NewMeshLink, len(vSlice))
-	for i := range vSlice {
-		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
-		res[i], err = ec.unmarshalNNewMeshLink2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋgraphᚋmodelᚐNewMeshLink(ctx, vSlice[i])
 		if err != nil {
 			return nil, err
 		}

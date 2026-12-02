@@ -193,23 +193,6 @@ func TestUpdateMcpConnectionWithoutTransport(t *testing.T) {
 	}
 }
 
-// updateMeshAgentVersion refuses an agent version the mesh does not use.
-func TestUpdateMeshAgentVersionNeedsAVersionTheMeshUses(t *testing.T) {
-	r, txDB := configTestResolver(t)
-	meshID := routeTestMesh(t, r, txDB, "support")
-	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer done()
-	m := &mutationResolver{r}
-	outsider := copyTestAgent(t, ctx, m, "outsider", nil)
-	_, err = m.UpdateMeshAgentVersion(ctx, meshID, outsider.ID, mustLatest(t, ctx, r, outsider.AgentID))
-	if err == nil || !strings.Contains(err.Error(), "does not use") {
-		t.Errorf("UpdateMeshAgentVersion() = %v, want a refusal", err)
-	}
-}
-
 // A particle credential gives exactly one variant.
 func TestAParticleCredentialHasOneVariant(t *testing.T) {
 	in := &model.ParticleCredentialInput{

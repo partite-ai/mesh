@@ -17,7 +17,7 @@ INSERT INTO mesh (
 
 -- name: createInitialMeshVersion
 INSERT INTO 
-    mesh_version (mesh_id, model_set_id, ordinal, is_draft, created_at, updated_at) 
+    mesh_version (mesh_id, model_set_id, ordinal, is_latest, created_at, updated_at)
 VALUES 
     (:mesh_id, :model_set_id, 1, true, NOW(), NOW());
 

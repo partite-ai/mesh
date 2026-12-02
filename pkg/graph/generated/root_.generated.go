@@ -453,11 +453,9 @@ type ComplexityRoot struct {
 	Input struct {
 		AgentVersion   func(childComplexity int) int
 		CreatedAt      func(childComplexity int) int
-		ID             func(childComplexity int) int
 		InputResponses func(childComplexity int) int
 		MeshVersion    func(childComplexity int) int
 		Name           func(childComplexity int) int
-		UpdatedAt      func(childComplexity int) int
 	}
 
 	InputEdge struct {
@@ -468,10 +466,8 @@ type ComplexityRoot struct {
 	InputResponse struct {
 		CreatedAt   func(childComplexity int) int
 		Description func(childComplexity int) int
-		ID          func(childComplexity int) int
 		MessageType func(childComplexity int) int
 		Name        func(childComplexity int) int
-		UpdatedAt   func(childComplexity int) int
 	}
 
 	InputResponseSnapshot struct {
@@ -534,14 +530,11 @@ type ComplexityRoot struct {
 		CreatedAt        func(childComplexity int) int
 		Description      func(childComplexity int) int
 		FromAgentVersion func(childComplexity int) int
-		ID               func(childComplexity int) int
 		LinkResponses    func(childComplexity int) int
 		MeshVersion      func(childComplexity int) int
 		Name             func(childComplexity int) int
-		StableID         func(childComplexity int) int
 		ToAgentVersion   func(childComplexity int) int
 		TransfersControl func(childComplexity int) int
-		UpdatedAt        func(childComplexity int) int
 	}
 
 	LinkEdge struct {
@@ -552,10 +545,8 @@ type ComplexityRoot struct {
 	LinkResponse struct {
 		CreatedAt   func(childComplexity int) int
 		Description func(childComplexity int) int
-		ID          func(childComplexity int) int
 		MessageType func(childComplexity int) int
 		Name        func(childComplexity int) int
-		UpdatedAt   func(childComplexity int) int
 	}
 
 	LinkResponseSnapshot struct {
@@ -991,9 +982,9 @@ type ComplexityRoot struct {
 		Boundaries     func(childComplexity int) int
 		CreatedAt      func(childComplexity int) int
 		Description    func(childComplexity int) int
-		DraftVersion   func(childComplexity int) int
 		ID             func(childComplexity int) int
 		Labels         func(childComplexity int) int
+		LatestVersion  func(childComplexity int) int
 		MemoryStore    func(childComplexity int) int
 		Name           func(childComplexity int) int
 		Routes         func(childComplexity int) int
@@ -1221,10 +1212,6 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		AddInputResponse                 func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) int
-		AddLinkResponse                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) int
-		AddMeshInput                     func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.NewInput) int
-		AddMeshLink                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], newLink model.NewLink) int
 		BeginParticleOAuthExchange       func(childComplexity int, input model.BeginParticleOAuthExchangeInput) int
 		CopyAgent                        func(childComplexity int, agentID common.EntityID[configuration.Agent]) int
 		CopyMesh                         func(childComplexity int, meshID common.EntityID[configuration.Mesh]) int
@@ -1292,16 +1279,9 @@ type ComplexityRoot struct {
 		InvokeInstalledParticleTool      func(childComplexity int, installedParticleID common.EntityID[configuration.InstalledParticle], toolName string, arguments interface{}) int
 		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
-		LabelMeshDraft                   func(childComplexity int, meshID common.EntityID[configuration.Mesh], label string) int
 		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string, override bool) int
-		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
 		ProbeEmbeddingProfile            func(childComplexity int, credentials model.ModelProviderCredentials, configuration model.EmbeddingProfileConfigInput) int
 		ProbeModelProfile                func(childComplexity int, credentials model.ModelProviderCredentials, configuration model.ModelProfileConfigInput) int
-		RemoveInputResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string) int
-		RemoveLinkResponse               func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) int
-		RemoveMeshInput                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string) int
-		RemoveMeshLink                   func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) int
-		RemoveMeshLinkByStableID         func(childComplexity int, stableID configuration.LinkStableID) int
 		RenameWorkspace                  func(childComplexity int, id common.EntityID[configuration.Workspace], name string) int
 		RevokeMcpConnectionTunnelKey     func(childComplexity int, mcpConnectionTunnelKeyID common.EntityID[configuration.McpConnectionTunnelKey]) int
 		RotateAccessPointSigningKey      func(childComplexity int, accessPointID common.EntityID[configuration.AccessPoint], dropPrevious bool) int
@@ -1310,23 +1290,17 @@ type ComplexityRoot struct {
 		UpdateAPIKey                     func(childComplexity int, id common.EntityID[configuration.ApiKey], name *string, description *string, scopes []string) int
 		UpdateAccessPoint                func(childComplexity int, id common.EntityID[configuration.AccessPoint], input model.UpdateAccessPoint) int
 		UpdateAccessPointClient          func(childComplexity int, id common.EntityID[configuration.AccessPointClient], input model.UpdateAccessPointClient) int
-		UpdateAgent                      func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) int
+		UpdateAgent                      func(childComplexity int, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateMeshes *bool) int
 		UpdateBoundary                   func(childComplexity int, id common.EntityID[configuration.Boundary], input model.UpdateBoundary) int
 		UpdateClientTaskDefinition       func(childComplexity int, clientTaskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateClientTaskDefinition) int
 		UpdateEmbeddingProfile           func(childComplexity int, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) int
-		UpdateInput                      func(childComplexity int, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) int
-		UpdateInputResponse              func(childComplexity int, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) int
 		UpdateInstalledParticle          func(childComplexity int, input model.UpdateInstalledParticleInput) int
-		UpdateLink                       func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateLink) int
-		UpdateLinkByStableID             func(childComplexity int, stableID configuration.LinkStableID, input model.UpdateLink) int
-		UpdateLinkResponse               func(childComplexity int, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) int
 		UpdateMcpConnection              func(childComplexity int, mcpConnectionID common.EntityID[configuration.McpConnection], input *model.UpdateMcpConnection) int
 		UpdateMcpConnectionSubscription  func(childComplexity int, mcpConnectionSubscriptionID common.EntityID[configuration.McpConnectionSubscription], changes model.McpConnectionSubscriptionChanges) int
 		UpdateMemoryInteractionProfile   func(childComplexity int, id common.EntityID[configuration.MemoryInteractionProfile], input model.UpdateMemoryInteractionProfile) int
 		UpdateMemoryStore                func(childComplexity int, id common.EntityID[configuration.MemoryStore], input model.UpdateMemoryStore) int
 		UpdateMemoryStoreScope           func(childComplexity int, id common.EntityID[configuration.MemoryStoreScope], input model.UpdateMemoryStoreScope) int
 		UpdateMesh                       func(childComplexity int, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) int
-		UpdateMeshAgent                  func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) int
 		UpdateMeshAgentVersion           func(childComplexity int, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) int
 		UpdateModelProfile               func(childComplexity int, id common.EntityID[configuration.ModelProfile], input model.UpdateModelProfile) int
 		UpdateModelProvider              func(childComplexity int, id common.EntityID[configuration.ModelProvider], input model.UpdateModelProvider) int
@@ -3480,13 +3454,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Input.CreatedAt(childComplexity), true
 
-	case "Input.id":
-		if e.ComplexityRoot.Input.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Input.ID(childComplexity), true
-
 	case "Input.inputResponses":
 		if e.ComplexityRoot.Input.InputResponses == nil {
 			break
@@ -3507,13 +3474,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Input.Name(childComplexity), true
-
-	case "Input.updatedAt":
-		if e.ComplexityRoot.Input.UpdatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Input.UpdatedAt(childComplexity), true
 
 	case "InputEdge.cursor":
 		if e.ComplexityRoot.InputEdge.Cursor == nil {
@@ -3543,13 +3503,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.InputResponse.Description(childComplexity), true
 
-	case "InputResponse.id":
-		if e.ComplexityRoot.InputResponse.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.InputResponse.ID(childComplexity), true
-
 	case "InputResponse.messageType":
 		if e.ComplexityRoot.InputResponse.MessageType == nil {
 			break
@@ -3563,13 +3516,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.InputResponse.Name(childComplexity), true
-
-	case "InputResponse.updatedAt":
-		if e.ComplexityRoot.InputResponse.UpdatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.InputResponse.UpdatedAt(childComplexity), true
 
 	case "InputResponseSnapshot.description":
 		if e.ComplexityRoot.InputResponseSnapshot.Description == nil {
@@ -3821,13 +3767,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Link.FromAgentVersion(childComplexity), true
 
-	case "Link.id":
-		if e.ComplexityRoot.Link.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Link.ID(childComplexity), true
-
 	case "Link.linkResponses":
 		if e.ComplexityRoot.Link.LinkResponses == nil {
 			break
@@ -3849,13 +3788,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Link.Name(childComplexity), true
 
-	case "Link.stableID":
-		if e.ComplexityRoot.Link.StableID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Link.StableID(childComplexity), true
-
 	case "Link.toAgentVersion":
 		if e.ComplexityRoot.Link.ToAgentVersion == nil {
 			break
@@ -3869,13 +3801,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Link.TransfersControl(childComplexity), true
-
-	case "Link.updatedAt":
-		if e.ComplexityRoot.Link.UpdatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Link.UpdatedAt(childComplexity), true
 
 	case "LinkEdge.cursor":
 		if e.ComplexityRoot.LinkEdge.Cursor == nil {
@@ -3905,13 +3830,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LinkResponse.Description(childComplexity), true
 
-	case "LinkResponse.id":
-		if e.ComplexityRoot.LinkResponse.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.LinkResponse.ID(childComplexity), true
-
 	case "LinkResponse.messageType":
 		if e.ComplexityRoot.LinkResponse.MessageType == nil {
 			break
@@ -3925,13 +3843,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LinkResponse.Name(childComplexity), true
-
-	case "LinkResponse.updatedAt":
-		if e.ComplexityRoot.LinkResponse.UpdatedAt == nil {
-			break
-		}
-
-		return e.ComplexityRoot.LinkResponse.UpdatedAt(childComplexity), true
 
 	case "LinkResponseSnapshot.description":
 		if e.ComplexityRoot.LinkResponseSnapshot.Description == nil {
@@ -5886,13 +5797,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mesh.Description(childComplexity), true
 
-	case "Mesh.draftVersion":
-		if e.ComplexityRoot.Mesh.DraftVersion == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Mesh.DraftVersion(childComplexity), true
-
 	case "Mesh.id":
 		if e.ComplexityRoot.Mesh.ID == nil {
 			break
@@ -5906,6 +5810,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mesh.Labels(childComplexity), true
+
+	case "Mesh.latestVersion":
+		if e.ComplexityRoot.Mesh.LatestVersion == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mesh.LatestVersion(childComplexity), true
 
 	case "Mesh.memoryStore":
 		if e.ComplexityRoot.Mesh.MemoryStore == nil {
@@ -6855,54 +6766,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ModelSetsConnection.TotalCount(childComplexity), true
 
-	case "Mutation.addInputResponse":
-		if e.ComplexityRoot.Mutation.AddInputResponse == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_addInputResponse_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.AddInputResponse(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["inputName"].(string), args["inputResponse"].(model.NewInputResponse)), true
-
-	case "Mutation.addLinkResponse":
-		if e.ComplexityRoot.Mutation.AddLinkResponse == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_addLinkResponse_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.AddLinkResponse(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["linkResponse"].(model.NewLinkResponse)), true
-
-	case "Mutation.addMeshInput":
-		if e.ComplexityRoot.Mutation.AddMeshInput == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_addMeshInput_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.AddMeshInput(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["input"].(model.NewInput)), true
-
-	case "Mutation.addMeshLink":
-		if e.ComplexityRoot.Mutation.AddMeshLink == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_addMeshLink_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.AddMeshLink(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["newLink"].(model.NewLink)), true
-
 	case "Mutation.beginParticleOAuthExchange":
 		if e.ComplexityRoot.Mutation.BeginParticleOAuthExchange == nil {
 			break
@@ -7707,18 +7570,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.LabelAgentVersion(childComplexity, args["agentVersionID"].(common.EntityID[configuration.AgentVersion]), args["label"].(string)), true
 
-	case "Mutation.labelMeshDraft":
-		if e.ComplexityRoot.Mutation.LabelMeshDraft == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_labelMeshDraft_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.LabelMeshDraft(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["label"].(string)), true
-
 	case "Mutation.labelMeshVersion":
 		if e.ComplexityRoot.Mutation.LabelMeshVersion == nil {
 			break
@@ -7730,18 +7581,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.LabelMeshVersion(childComplexity, args["meshVersionID"].(common.EntityID[configuration.MeshVersion]), args["label"].(string), args["override"].(bool)), true
-
-	case "Mutation.makeDraftMeshVersion":
-		if e.ComplexityRoot.Mutation.MakeDraftMeshVersion == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_makeDraftMeshVersion_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.MakeDraftMeshVersion(childComplexity, args["meshVersionID"].(common.EntityID[configuration.MeshVersion])), true
 
 	case "Mutation.probeEmbeddingProfile":
 		if e.ComplexityRoot.Mutation.ProbeEmbeddingProfile == nil {
@@ -7766,66 +7605,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ProbeModelProfile(childComplexity, args["credentials"].(model.ModelProviderCredentials), args["configuration"].(model.ModelProfileConfigInput)), true
-
-	case "Mutation.removeInputResponse":
-		if e.ComplexityRoot.Mutation.RemoveInputResponse == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_removeInputResponse_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.RemoveInputResponse(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["inputName"].(string), args["inputResponseName"].(string)), true
-
-	case "Mutation.removeLinkResponse":
-		if e.ComplexityRoot.Mutation.RemoveLinkResponse == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_removeLinkResponse_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.RemoveLinkResponse(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["linkResponseName"].(string)), true
-
-	case "Mutation.removeMeshInput":
-		if e.ComplexityRoot.Mutation.RemoveMeshInput == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_removeMeshInput_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.RemoveMeshInput(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["name"].(string)), true
-
-	case "Mutation.removeMeshLink":
-		if e.ComplexityRoot.Mutation.RemoveMeshLink == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_removeMeshLink_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.RemoveMeshLink(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion])), true
-
-	case "Mutation.removeMeshLinkByStableID":
-		if e.ComplexityRoot.Mutation.RemoveMeshLinkByStableID == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_removeMeshLinkByStableID_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.RemoveMeshLinkByStableID(childComplexity, args["stableID"].(configuration.LinkStableID)), true
 
 	case "Mutation.renameWorkspace":
 		if e.ComplexityRoot.Mutation.RenameWorkspace == nil {
@@ -7933,7 +7712,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.UpdateAgent(childComplexity, args["agentID"].(common.EntityID[configuration.Agent]), args["input"].(model.UpdateAgent), args["updateDraftMeshes"].(*bool)), true
+		return e.ComplexityRoot.Mutation.UpdateAgent(childComplexity, args["agentID"].(common.EntityID[configuration.Agent]), args["input"].(model.UpdateAgent), args["updateMeshes"].(*bool)), true
 
 	case "Mutation.updateBoundary":
 		if e.ComplexityRoot.Mutation.UpdateBoundary == nil {
@@ -7971,30 +7750,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.UpdateEmbeddingProfile(childComplexity, args["id"].(common.EntityID[configuration.EmbeddingProfile]), args["input"].(model.UpdateEmbeddingProfile)), true
 
-	case "Mutation.updateInput":
-		if e.ComplexityRoot.Mutation.UpdateInput == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updateInput_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdateInput(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["name"].(string), args["input"].(model.UpdateInput)), true
-
-	case "Mutation.updateInputResponse":
-		if e.ComplexityRoot.Mutation.UpdateInputResponse == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updateInputResponse_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdateInputResponse(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["inputName"].(string), args["inputResponseName"].(string), args["inputResponse"].(model.UpdateInputResponse)), true
-
 	case "Mutation.updateInstalledParticle":
 		if e.ComplexityRoot.Mutation.UpdateInstalledParticle == nil {
 			break
@@ -8006,42 +7761,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateInstalledParticle(childComplexity, args["input"].(model.UpdateInstalledParticleInput)), true
-
-	case "Mutation.updateLink":
-		if e.ComplexityRoot.Mutation.UpdateLink == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updateLink_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdateLink(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["input"].(model.UpdateLink)), true
-
-	case "Mutation.updateLinkByStableID":
-		if e.ComplexityRoot.Mutation.UpdateLinkByStableID == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updateLinkByStableID_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdateLinkByStableID(childComplexity, args["stableID"].(configuration.LinkStableID), args["input"].(model.UpdateLink)), true
-
-	case "Mutation.updateLinkResponse":
-		if e.ComplexityRoot.Mutation.UpdateLinkResponse == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updateLinkResponse_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdateLinkResponse(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["fromAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["toAgentVersionID"].(common.EntityID[configuration.AgentVersion]), args["linkResponseName"].(string), args["linkResponse"].(model.UpdateLinkResponse)), true
 
 	case "Mutation.updateMcpConnection":
 		if e.ComplexityRoot.Mutation.UpdateMcpConnection == nil {
@@ -8114,18 +7833,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateMesh(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["input"].(model.UpdateMesh)), true
-
-	case "Mutation.updateMeshAgent":
-		if e.ComplexityRoot.Mutation.UpdateMeshAgent == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_updateMeshAgent_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UpdateMeshAgent(childComplexity, args["meshID"].(common.EntityID[configuration.Mesh]), args["agentVersionID"].(common.EntityID[configuration.AgentVersion]), args["input"].(model.UpdateMeshAgent)), true
 
 	case "Mutation.updateMeshAgentVersion":
 		if e.ComplexityRoot.Mutation.UpdateMeshAgentVersion == nil {
@@ -11231,6 +10938,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputBoundaryNamedExpressionInput,
 		ec.unmarshalInputBoundaryRuleInput,
 		ec.unmarshalInputBoundaryToolInput,
+		ec.unmarshalInputChangedMeshAgent,
 		ec.unmarshalInputClientTaskUIFormInput,
 		ec.unmarshalInputCreateInstalledParticleInput,
 		ec.unmarshalInputEditSkillFiles,
@@ -11258,6 +10966,10 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputMemoryTagInput,
 		ec.unmarshalInputMemoryTagMappingInput,
 		ec.unmarshalInputMemoryWriteToolInput,
+		ec.unmarshalInputMeshAgentSettings,
+		ec.unmarshalInputMeshGraphSettings,
+		ec.unmarshalInputMeshInputSettings,
+		ec.unmarshalInputMeshLinkSettings,
 		ec.unmarshalInputMeshRouteSettings,
 		ec.unmarshalInputModelProfileConfigInput,
 		ec.unmarshalInputModelProfileEdit,
@@ -11284,10 +10996,8 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewClientTaskAgentAssociation,
 		ec.unmarshalInputNewClientTaskDefinition,
 		ec.unmarshalInputNewEmbeddingProfile,
-		ec.unmarshalInputNewInput,
 		ec.unmarshalInputNewInputResponse,
 		ec.unmarshalInputNewInstalledParticleMount,
-		ec.unmarshalInputNewLink,
 		ec.unmarshalInputNewLinkResponse,
 		ec.unmarshalInputNewMcpConnection,
 		ec.unmarshalInputNewMcpConnectionAgentAssociation,
@@ -11298,9 +11008,6 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputNewMemoryStore,
 		ec.unmarshalInputNewMemoryStoreScope,
 		ec.unmarshalInputNewMesh,
-		ec.unmarshalInputNewMeshAgent,
-		ec.unmarshalInputNewMeshInput,
-		ec.unmarshalInputNewMeshLink,
 		ec.unmarshalInputNewModelProfile,
 		ec.unmarshalInputNewModelProvider,
 		ec.unmarshalInputNewModelSet,
@@ -11325,17 +11032,12 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputUpdateBoundary,
 		ec.unmarshalInputUpdateClientTaskDefinition,
 		ec.unmarshalInputUpdateEmbeddingProfile,
-		ec.unmarshalInputUpdateInput,
-		ec.unmarshalInputUpdateInputResponse,
 		ec.unmarshalInputUpdateInstalledParticleInput,
-		ec.unmarshalInputUpdateLink,
-		ec.unmarshalInputUpdateLinkResponse,
 		ec.unmarshalInputUpdateMcpConnection,
 		ec.unmarshalInputUpdateMemoryInteractionProfile,
 		ec.unmarshalInputUpdateMemoryStore,
 		ec.unmarshalInputUpdateMemoryStoreScope,
 		ec.unmarshalInputUpdateMesh,
-		ec.unmarshalInputUpdateMeshAgent,
 		ec.unmarshalInputUpdateModelProfile,
 		ec.unmarshalInputUpdateModelProvider,
 		ec.unmarshalInputUpdateModelSet,
@@ -11539,11 +11241,6 @@ scalar LinkID
       "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkID"
       "github.com/partite-ai/mesh/pkg/datastore/configuration.EncodedLinkID"
     ]
-  )
-  @jsonSchema(schema: { type: "string" })
-scalar LinkStableID
-  @goModel(
-    model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkStableID"
   )
   @jsonSchema(schema: { type: "string" })
 scalar LinkResponseID
@@ -11998,11 +11695,9 @@ type InputResponse
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.InputResponse"
   ) {
-  id: InputResponseID!
   name: String!
   description: String!
   messageType: SerializableType!
-  updatedAt: Time!
   createdAt: Time!
 }
 
@@ -12010,9 +11705,7 @@ type Input
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Input"
   ) {
-  id: InputID!
   name: String!
-  updatedAt: Time!
   createdAt: Time!
 
   meshVersion: MeshVersion!
@@ -12036,11 +11729,9 @@ type LinkResponse
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.LinkResponse"
   ) {
-  id: LinkResponseID!
   name: String!
   description: String!
   messageType: SerializableType!
-  updatedAt: Time!
   createdAt: Time!
 }
 
@@ -12048,12 +11739,9 @@ type Link
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.Link"
   ) {
-  id: LinkID!
-  stableID: LinkStableID!
   name: String!
   description: String
   transfersControl: Boolean!
-  updatedAt: Time!
   createdAt: Time!
 
   meshVersion: MeshVersion!
@@ -12101,7 +11789,13 @@ type Mesh
     order: Order! = DESC
     query: String
   ): MeshVersionsConnection!
-  draftVersion: MeshVersion!
+
+  """
+  The version used wherever none is named. Each save of the mesh's model set or
+  graph makes a new latest version. When the latest version is deleted, the
+  newest version left becomes the latest.
+  """
+  latestVersion: MeshVersion!
   labels: [String!]!
 
   """
@@ -12138,6 +11832,11 @@ type MeshEdge {
   cursor: String!
 }
 
+"""
+A version of a mesh. Its model set, inputs and links never change once it is
+saved: saving a mesh's model set or graph makes a new version. Only its label
+can change.
+"""
 type MeshVersion
   @goModel(
     model: "github.com/partite-ai/mesh/pkg/datastore/configuration.MeshVersion"
@@ -12595,7 +12294,9 @@ type WebhookHandler
 }
 
 type WebhookHandlerCode
-  @goModel(model: "github.com/partite-ai/mesh/pkg/graph/model.WebhookHandlerCode") {
+  @goModel(
+    model: "github.com/partite-ai/mesh/pkg/graph/model.WebhookHandlerCode"
+  ) {
   "The size of the code in bytes."
   size: Int!
   "The SHA-256 of the code, in hex."
@@ -12936,7 +12637,10 @@ type Trace
   createdAt: Time!
 
   meshSnapshot: MeshSnapshot!
-  requestSummaries(first: Int! = 50, after: String): TraceRequestSummaryConnection! @goField(forceResolver: true)
+  requestSummaries(
+    first: Int! = 50
+    after: String
+  ): TraceRequestSummaryConnection! @goField(forceResolver: true)
   costTotal: Float @goField(forceResolver: true)
   resources: [Resource!]!
 }
@@ -13211,7 +12915,8 @@ type InstalledParticleEdge {
 
 type RouteSegment {
   """
-  The version this share of the traffic is sent to. Null means the draft.
+  The version this share of the traffic is sent to. Null means the mesh's latest
+  version.
   """
   meshVersionID: MeshVersionID
 
@@ -13399,7 +13104,8 @@ type Query {
 
   modelProfile(id: ModelProfileID!): ModelProfile!
   "The models a provider serves, read from its API on each call."
-  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]! @noTransaction
+  modelProviderModels(credentials: ModelProviderCredentials!): [ListedModel!]!
+    @noTransaction
   "The embedding models a provider serves. Empty for a provider that does not embed."
   modelProviderEmbeddingModels(
     credentials: ModelProviderCredentials!
@@ -13431,7 +13137,12 @@ type Query {
     filter: TraceFilter
   ): TraceConnection!
   trace(id: TraceID, conversationID: String): Trace!
-  traceRequest(traceID: TraceID, index: Int, requestID: TraceRequestID, conversationRequestID: String): TraceRequest
+  traceRequest(
+    traceID: TraceID
+    index: Int
+    requestID: TraceRequestID
+    conversationRequestID: String
+  ): TraceRequest
 
   installedParticles(
     first: Int! = 10
@@ -13670,7 +13381,9 @@ type Query {
   accessPoint(id: AccessPointID!): AccessPoint
   accessPointClient(id: AccessPointClientID!): AccessPointClient
   "A client secret, without the secret itself, which is only returned when it is made."
-  accessPointClientSecret(id: AccessPointClientSecretID!): AccessPointClientSecret
+  accessPointClientSecret(
+    id: AccessPointClientSecretID!
+  ): AccessPointClientSecret
 
   boundaries(
     first: Int! = 10
@@ -13721,69 +13434,124 @@ input NewMesh {
   boundaries: [NewBoundaryMeshAssociation!]
 
   """
-  The agents to create with this mesh. The inputs and links below name them,
-  and an agent no input or link names is created and left unused.
-
-  Two agents of one mesh cannot share a name, because a name is what the
-  inputs and links call them by.
+  The inputs and links of the mesh's first version, with the agents it
+  creates. Left out, the first version has no inputs or links.
   """
-  agents: [NewAgent!]
-
-  "The inputs of this mesh: where a request enters it."
-  inputs: [NewMeshInput!]
-
-  "The links of this mesh: what one agent can send to another."
-  links: [NewMeshLink!]
+  graph: MeshGraphSettings
 
   """
   The routes of this mesh: how traffic is split across its versions.
-
-  A new mesh has only a draft version, so a route created here names it by leaving
-  a segment's meshVersionID out.
   """
   routes: [MeshRouteSettings!]
 }
 
 """
-One input of a mesh created with it. It names the agent a request enters at,
-either one that exists already or one of the agents created with the mesh.
+The inputs and links of a new mesh version, with the agents the version
+creates or changes. The graph is saved whole: it replaces the inputs and links
+of the mesh's latest version, rather than changing them.
+
+An agent version that exists is named by its ID. An agent this graph creates,
+or a new version of an agent this graph changes, is named by its position in
+agents, starting at 0.
 """
-input NewMeshInput {
-  name: String!
-  responses: [NewInputResponse!]
-  "An agent that exists. Give this or agentName."
-  agentID: AgentID
-  "An agent created with this mesh, by its name. Give this or agentID."
-  agentName: String
+input MeshGraphSettings {
+  """
+  The agents this graph creates, and the agents it uses at a new version made
+  from changes to one of theirs. An agent used at a version that exists needs no
+  entry. Each entry has to be named by an input or a link.
+  """
+  agents: [MeshAgentSettings!]
+
+  "Where requests enter the mesh."
+  inputs: [MeshInputSettings!]!
+
+  "What one agent of the mesh can send another."
+  links: [MeshLinkSettings!]!
+}
+
+"One agent a graph creates or changes. Give exactly one of newAgent and changedAgent."
+input MeshAgentSettings {
+  "An agent to create."
+  newAgent: NewAgent
+
+  "A new version of an agent, made from changes to one of its versions."
+  changedAgent: ChangedMeshAgent
 }
 
 """
-One link of a mesh created with it. Each end names an agent that exists
-already or one of the agents created with the mesh.
+A new version of an agent, made from changes to one of its versions. The new
+version becomes the agent's latest, as with updateAgent.
 """
-input NewMeshLink {
+input ChangedMeshAgent {
+  """
+  The version the new one is made from. A field left out of changes is copied
+  from this version, not from the agent's latest one. The graph names the new
+  version by this entry's position in agents, not by this ID: the ID still names
+  this version.
+  """
+  agentVersionID: AgentVersionID!
+
+  """
+  What changes. The name and description are the agent's own, so a change to
+  them shows wherever the agent is used.
+  """
+  changes: UpdateAgent!
+}
+
+"One input of a graph. Give exactly one of agentVersionID and agentIndex."
+input MeshInputSettings {
+  "The name of the input, unique within the mesh version."
   name: String!
-  description: String!
+
+  "What the mesh can answer a request that enters at this input with."
+  responses: [NewInputResponse!]
+
+  "The agent version a request enters at, when it exists."
+  agentVersionID: AgentVersionID
+
+  "The position in agents of the agent a request enters at."
+  agentIndex: Int
+}
+
+"""
+One link of a graph. Give exactly one of fromAgentVersionID and fromAgentIndex,
+and exactly one of toAgentVersionID and toAgentIndex. A link has to start at an
+agent an input enters at or another link reaches, and the graph can hold one
+link from one agent version to another.
+"""
+input MeshLinkSettings {
+  name: String!
+  description: String
   transfersControl: Boolean!
+
   """
   What the agent at the far end can send back. At least one is required for a
   link that does not transfer control.
   """
   responses: [NewLinkResponse!]
 
-  "The agent the link runs from. Give one of these."
-  fromAgentID: AgentID
-  fromAgentName: String
+  "The agent version the link runs from, when it exists."
+  fromAgentVersionID: AgentVersionID
+  "The position in agents of the agent the link runs from."
+  fromAgentIndex: Int
 
-  "The agent the link runs to. Give one of these."
-  toAgentID: AgentID
-  toAgentName: String
+  "The agent version the link runs to, when it exists."
+  toAgentVersionID: AgentVersionID
+  "The position in agents of the agent the link runs to."
+  toAgentIndex: Int
 }
 
+"""
+Changes to a mesh. Giving modelSetID or graph saves a new version of the mesh,
+which becomes its latest. Given alone, either one keeps the other as the latest
+version has it. The other fields are the mesh's own and make no version.
+"""
 input UpdateMesh {
   name: String
   description: String
   tags: [Tag!]
+
+  "The model set of the new version."
   modelSetID: ModelSetID
 
   """
@@ -13805,6 +13573,9 @@ input UpdateMesh {
 
   "The boundaries attached to the mesh, as a whole set."
   boundaries: [NewBoundaryMeshAssociation!]
+
+  "The whole graph of the new version."
+  graph: MeshGraphSettings
 }
 
 input MeshRouteSettings {
@@ -13821,13 +13592,6 @@ input MeshRouteSettings {
   segments: [NewRouteSegment!]!
 }
 
-input NewInput {
-  name: String!
-  responses: [NewInputResponse!]
-  agentID: AgentID
-  agent: NewMeshAgent
-}
-
 input NewAgent {
   name: String!
   description: String
@@ -13839,24 +13603,6 @@ input NewAgent {
   sendThinkingToUser: Boolean
   sendMessagesToUser: Boolean
 
-  mcpConnections: [NewMcpConnectionAgentAssociation!]
-  particles: [NewParticleAgentAssociation!]
-  clientTasks: [NewClientTaskAgentAssociation!]
-  skills: [NewSkillAgentAssociation!]
-  memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
-}
-
-input UpdateMeshAgent {
-  name: String
-  description: String
-  tags: [Tag!]
-
-  identity: String
-  taskInstructions: String
-  modelComplexity: ModelComplexity
-  inputMessageType: SerializableTMap
-  sendThinkingToUser: Boolean
-  sendMessagesToUser: Boolean
   mcpConnections: [NewMcpConnectionAgentAssociation!]
   particles: [NewParticleAgentAssociation!]
   clientTasks: [NewClientTaskAgentAssociation!]
@@ -13884,19 +13630,6 @@ input UpdateAgent {
   clientTasks: [NewClientTaskAgentAssociation!]
   skills: [NewSkillAgentAssociation!]
   memoryInteractionProfiles: [NewMemoryInteractionProfileAgentAssociation!]
-}
-
-input NewLink {
-  name: String!
-  description: String!
-  fromAgentID: AgentID!
-  fromAgentVersionID: AgentVersionID
-  toAgentID: AgentID
-  toAgentVersionID: AgentVersionID
-  toAgent: NewMeshAgent
-  transfersControl: Boolean!
-
-  responses: [NewLinkResponse!]
 }
 
 input NewMcpConnectionAgentAssociation {
@@ -14020,15 +13753,6 @@ input NewInstalledParticleMount {
   workspaceID: WorkspaceID!
 }
 
-input UpdateLink {
-  name: String
-  description: String
-  transfersControl: Boolean
-  fromAgentVersionID: AgentVersionID
-  toAgentVersionID: AgentVersionID
-  responses: [NewLinkResponse!]
-}
-
 input NewLinkResponse {
   """
   The name of the response. Must be unique within the link. This will be exposed to agents as a possible response option, so make sure it is descriptive and meaningful.
@@ -14046,18 +13770,6 @@ input NewLinkResponse {
   messageType: SerializableTMap!
 }
 
-input UpdateLinkResponse {
-  name: String
-  description: String
-  messageType: SerializableTMap
-}
-
-input UpdateInput {
-  name: String
-  agentVersionID: AgentVersionID
-  responses: [NewInputResponse!]
-}
-
 input NewInputResponse {
   """
   The name of the response. Must be unique within the input. This will be exposed to agents as a possible response option, so make sure it is descriptive and meaningful.
@@ -14073,12 +13785,6 @@ input NewInputResponse {
   The JSON schema describing the structure of the response message.
   """
   messageType: SerializableTMap!
-}
-
-input UpdateInputResponse {
-  name: String
-  description: String
-  messageType: SerializableTMap
 }
 
 input NewMcpConnection {
@@ -14259,7 +13965,10 @@ type CreateApiKeyResult {
   apiKey: ApiKey!
   "The token to send as ` + "`" + `Authorization: Bearer <token>` + "`" + `. It is returned only here, when the key is created."
   token: String!
-  secret: String! @deprecated(reason: "Use token. The key ID and secret were sent as basic auth, which is deprecated.")
+  secret: String!
+    @deprecated(
+      reason: "Use token. The key ID and secret were sent as basic auth, which is deprecated."
+    )
 }
 
 input WebhookHandlerCreateInput {
@@ -14516,15 +14225,8 @@ input ModelSetRuleInput {
   matchTags: [Tag!]
 }
 
-input NewMeshAgent {
-  name: String!
-  taskInstructions: String!
-  modelComplexity: ModelComplexity!
-  inputMessageType: SerializableTMap!
-}
-
 input NewRouteSegment {
-  "The version this share of the traffic is sent to. Left out, it is the draft."
+  "The version this share of the traffic is sent to. Left out, it is the mesh's latest version."
   meshVersionID: MeshVersionID
 
   """
@@ -14559,110 +14261,46 @@ type Mutation {
 
   createAgent(input: NewAgent!): AgentVersion!
 
+  """
+  Makes a new version of an agent, which becomes its latest. With
+  updateMeshes, each mesh whose latest version uses another version of the
+  agent gets a new latest version that uses the new one in its place.
+  """
   updateAgent(
     agentID: AgentID!
     input: UpdateAgent!
-    updateDraftMeshes: Boolean
+    updateMeshes: Boolean
   ): AgentVersion!
 
   copyAgent(agentID: AgentID!): AgentVersion!
+  "Copies a mesh's latest version into a new mesh, and returns its first version."
   copyMesh(meshID: MeshID!): MeshVersion!
 
+  "Creates a mesh, and returns its first version."
   createMesh(input: NewMesh!): MeshVersion!
+
+  "Changes a mesh, and returns its latest version."
   updateMesh(meshID: MeshID!, input: UpdateMesh!): MeshVersion!
-  addMeshInput(meshID: MeshID!, input: NewInput!): Input!
-  """
-  Removes an input of the mesh's draft, and every link that no other input
-  reaches any more.
-  """
-  removeMeshInput(meshID: MeshID!, name: String!): DeleteResult!
-
-  "Adds a link to the mesh's draft. An input has to reach the agent it starts at."
-  addMeshLink(meshID: MeshID!, newLink: NewLink!): Link!
 
   """
-  Removes a link of the mesh's draft, and every link that no input reaches any
-  more.
+  Saves a new version of a mesh that uses one agent version in place of
+  another: at every input and every end of a link the latest version has at
+  agentVersionID. Returns the new version, which becomes the latest.
   """
-  removeMeshLink(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-  ): DeleteResult!
-
-  """
-  Removes a link of a mesh draft, and every link that no input reaches any
-  more.
-  """
-  removeMeshLinkByStableID(stableID: LinkStableID!): DeleteResult!
-
   updateMeshAgentVersion(
     meshID: MeshID!
     agentVersionID: AgentVersionID!
     targetAgentVersionID: AgentVersionID!
   ): MeshVersion!
 
-  updateMeshAgent(
-    meshID: MeshID!
-    agentVersionID: AgentVersionID!
-    input: UpdateMeshAgent!
-  ): AgentVersion!
-
-  updateInput(meshID: MeshID!, name: String!, input: UpdateInput!): Input!
-
-  updateLink(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    input: UpdateLink!
-  ): Link!
-
-  updateLinkByStableID(stableID: LinkStableID!, input: UpdateLink!): Link!
-
-  addInputResponse(
-    meshID: MeshID!
-    inputName: String!
-    inputResponse: NewInputResponse!
-  ): MeshVersion!
-  removeInputResponse(
-    meshID: MeshID!
-    inputName: String!
-    inputResponseName: String!
-  ): MeshVersion!
-  updateInputResponse(
-    meshID: MeshID!
-    inputName: String!
-    inputResponseName: String!
-    inputResponse: UpdateInputResponse!
+  labelMeshVersion(
+    meshVersionID: MeshVersionID!
+    label: String!
+    override: Boolean! = true
   ): MeshVersion!
 
-  addLinkResponse(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    linkResponse: NewLinkResponse!
-  ): MeshVersion!
-  removeLinkResponse(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    linkResponseName: String!
-  ): MeshVersion!
-  updateLinkResponse(
-    meshID: MeshID!
-    fromAgentVersionID: AgentVersionID!
-    toAgentVersionID: AgentVersionID!
-    linkResponseName: String!
-    linkResponse: UpdateLinkResponse!
-  ): MeshVersion!
-
-  labelMeshVersion(meshVersionID: MeshVersionID!, label: String!, override: Boolean! = false): MeshVersion!
   """
-  Labels the mesh's draft, which freezes it, and starts a new draft with the same configuration. Returns the frozen version. The draft is found and labeled in one transaction. If another operation replaces the draft at the same time, the mutation fails with a conflict.
-  """
-  labelMeshDraft(meshID: MeshID!, label: String!): MeshVersion!
-  """
-  Removes the label of a mesh version. The version stays frozen. If the version has no label, it is returned unchanged.
+  Removes the label of a mesh version. If the version has no label, it is returned unchanged.
   """
   unlabelMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
   labelAgentVersion(
@@ -14670,7 +14308,8 @@ type Mutation {
     label: String!
   ): AgentVersion!
 
-  createMcpConnection(input: NewMcpConnection!): McpConnection! @preparedOperation
+  createMcpConnection(input: NewMcpConnection!): McpConnection!
+    @preparedOperation
 
   updateMcpConnection(
     mcpConnectionID: McpConnectionID!
@@ -14760,11 +14399,19 @@ type Mutation {
   deleteAgentVerions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
     @deprecated(reason: "Use deleteAgentVersions.")
 
-  "Delete agent versions."
+  """
+  Deletes agent versions. Deleting an agent's latest version makes the newest
+  version left its latest. An agent's only version can't be deleted, and nor
+  can a version a mesh version uses.
+  """
   deleteAgentVersions(agentVersionIDs: [AgentVersionID!]!): DeleteResults!
 
   deleteAgents(agentIDs: [AgentID!]!): DeleteResults!
 
+  """
+  Deletes mesh versions. Deleting a mesh's latest version makes the newest
+  version left its latest. A mesh's only version can't be deleted.
+  """
   deleteMeshVersions(meshVersionIDs: [MeshVersionID!]!): DeleteResults!
 
   deleteMeshes(meshIDs: [MeshID!]!): DeleteResults!
@@ -14777,8 +14424,6 @@ type Mutation {
   conversation is left out of the result.
   """
   deleteConversations(conversationIDs: [String!]!): DeleteResults!
-
-  makeDraftMeshVersion(meshVersionID: MeshVersionID!): MeshVersion!
 
   createApiKey(
     name: String!
@@ -14795,7 +14440,8 @@ type Mutation {
 
   deleteApiKeys(apiKeyIDs: [ApiKeyID!]!): DeleteResults!
 
-  createWebhookDestination(input: NewWebhookDestination!): WebhookDestination! @preparedOperation
+  createWebhookDestination(input: NewWebhookDestination!): WebhookDestination!
+    @preparedOperation
   updateWebhookDestination(
     id: WebhookDestinationID!
     input: UpdateWebhookDestination!
@@ -14807,7 +14453,8 @@ type Mutation {
   """
   Writes a model provider, with the profiles the input names.
   """
-  createModelProvider(input: NewModelProvider!): ModelProvider! @preparedOperation
+  createModelProvider(input: NewModelProvider!): ModelProvider!
+    @preparedOperation
   """
   Changes a model provider, and with it the profiles the input names. The
   provider and every profile commit together, so a change that needs both is
@@ -14869,7 +14516,10 @@ type Mutation {
   and upload, the id of an upload holding it. Returns the parsed artifact
   with manifest details. The artifact is not yet attached to any install.
   """
-  uploadParticleArtifact(bytes: Upload @deprecated(reason: "Use upload."), upload: ID): ParticleArtifact! @preparedOperation
+  uploadParticleArtifact(
+    bytes: Upload @deprecated(reason: "Use upload.")
+    upload: ID
+  ): ParticleArtifact! @preparedOperation
 
   "Create a new installed particle backed by the given artifact. Captures credentials inline if the artifact's manifest declares the credentials capability."
   createInstalledParticle(
@@ -14901,7 +14551,9 @@ type Mutation {
   overwriteExisting is set, in which case an existing definition with the same
   name is updated instead.
   """
-  createClientTaskDefinition(input: NewClientTaskDefinition!): ClientTaskDefinition!
+  createClientTaskDefinition(
+    input: NewClientTaskDefinition!
+  ): ClientTaskDefinition!
 
   """
   Update an author-defined ClientTaskDefinition. Any subset of input fields may be
@@ -14916,7 +14568,9 @@ type Mutation {
   Delete ClientTaskDefinitions. Fails if any definition is still associated with an
   agent — remove the associations first.
   """
-  deleteClientTaskDefinitions(clientTaskDefinitionIDs: [ClientTaskDefinitionID!]!): DeleteResults!
+  deleteClientTaskDefinitions(
+    clientTaskDefinitionIDs: [ClientTaskDefinitionID!]!
+  ): DeleteResults!
 
   """
   Create a skill from a skill folder. SKILL.md is at the root of the folder or
@@ -14968,7 +14622,9 @@ type Mutation {
     folder: String!
     name: String!
     bytes: Upload!
-  ): OperationResult! @noTransaction @deprecated(reason: "Use createWorkspaceFileUpload.")
+  ): OperationResult!
+    @noTransaction
+    @deprecated(reason: "Use createWorkspaceFileUpload.")
 
   """
   Mint a short-lived URL that makes one workspace file from the bytes PUT
@@ -15108,8 +14764,13 @@ type Mutation {
 
   "Adds a client. It has no secret until createAccessPointClientSecret makes one for it."
   createAccessPointClient(input: NewAccessPointClient!): AccessPointClient!
-  updateAccessPointClient(id: AccessPointClientID!, input: UpdateAccessPointClient!): AccessPointClient!
-  deleteAccessPointClients(accessPointClientIDs: [AccessPointClientID!]!): DeleteResults!
+  updateAccessPointClient(
+    id: AccessPointClientID!
+    input: UpdateAccessPointClient!
+  ): AccessPointClient!
+  deleteAccessPointClients(
+    accessPointClientIDs: [AccessPointClientID!]!
+  ): DeleteResults!
 
   """
   Makes a client secret. The secret is in the result and is never readable
@@ -15122,8 +14783,13 @@ type Mutation {
   the client it is for has been saved, so it can be shown when it is asked
   for. An unattached secret is discarded if nothing claims it.
   """
-  createAccessPointClientSecret(accessPointClientID: AccessPointClientID, expiresAt: Time): CreateAccessPointClientSecretResult!
-  deleteAccessPointClientSecrets(accessPointClientSecretIDs: [AccessPointClientSecretID!]!): DeleteResults!
+  createAccessPointClientSecret(
+    accessPointClientID: AccessPointClientID
+    expiresAt: Time
+  ): CreateAccessPointClientSecretResult!
+  deleteAccessPointClientSecrets(
+    accessPointClientSecretIDs: [AccessPointClientSecretID!]!
+  ): DeleteResults!
 
   """
   Replaces the key that signs the tokens an access point issues to its clients.
@@ -15131,7 +14797,10 @@ type Mutation {
   it signed until they expire, unless dropPrevious is set, in which case they
   stop working at once.
   """
-  rotateAccessPointSigningKey(accessPointID: AccessPointID!, dropPrevious: Boolean! = false): AccessPoint!
+  rotateAccessPointSigningKey(
+    accessPointID: AccessPointID!
+    dropPrevious: Boolean! = false
+  ): AccessPoint!
 
   "Saves a boundary. A boundary that isn't valid is refused with every problem found, such as an expression that doesn't compile."
   createBoundary(input: NewBoundary!): Boundary!
@@ -17214,7 +16883,7 @@ enum BoundaryCallerKind {
 
 """
 An action to explain. It names a mesh version, by meshID with exactly one of
-meshVersion, meshVersionLabel and draft, or a route, which picks a version as
+meshVersion, meshVersionLabel and latest, or a route, which picks a version as
 a conversation started on it would.
 """
 input BoundaryExplainInput {
@@ -17222,7 +16891,8 @@ input BoundaryExplainInput {
   meshID: MeshID
   meshVersion: Int
   meshVersionLabel: String
-  draft: Boolean
+  "True to name the mesh's latest version."
+  latest: Boolean
   routeID: RouteID
   "The intent of a request."
   intent: String
@@ -17994,18 +17664,6 @@ func (ec *executionContext) childFields_CreateApiKeyResult(ctx context.Context, 
 	return nil, fmt.Errorf("no field named %q was found under type CreateApiKeyResult", field.Name)
 }
 
-func (ec *executionContext) childFields_DeleteResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "id":
-		return ec.fieldContext_DeleteResult_id(ctx, field)
-	case "success":
-		return ec.fieldContext_DeleteResult_success(ctx, field)
-	case "message":
-		return ec.fieldContext_DeleteResult_message(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type DeleteResult", field.Name)
-}
-
 func (ec *executionContext) childFields_DeleteResults(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "ids":
@@ -18122,12 +17780,8 @@ func (ec *executionContext) childFields_HttpMcpTransport(ctx context.Context, fi
 
 func (ec *executionContext) childFields_Input(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "id":
-		return ec.fieldContext_Input_id(ctx, field)
 	case "name":
 		return ec.fieldContext_Input_name(ctx, field)
-	case "updatedAt":
-		return ec.fieldContext_Input_updatedAt(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_Input_createdAt(ctx, field)
 	case "meshVersion":
@@ -18152,16 +17806,12 @@ func (ec *executionContext) childFields_InputEdge(ctx context.Context, field gra
 
 func (ec *executionContext) childFields_InputResponse(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "id":
-		return ec.fieldContext_InputResponse_id(ctx, field)
 	case "name":
 		return ec.fieldContext_InputResponse_name(ctx, field)
 	case "description":
 		return ec.fieldContext_InputResponse_description(ctx, field)
 	case "messageType":
 		return ec.fieldContext_InputResponse_messageType(ctx, field)
-	case "updatedAt":
-		return ec.fieldContext_InputResponse_updatedAt(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_InputResponse_createdAt(ctx, field)
 	}
@@ -18270,18 +17920,12 @@ func (ec *executionContext) childFields_InstalledParticleMount(ctx context.Conte
 
 func (ec *executionContext) childFields_Link(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "id":
-		return ec.fieldContext_Link_id(ctx, field)
-	case "stableID":
-		return ec.fieldContext_Link_stableID(ctx, field)
 	case "name":
 		return ec.fieldContext_Link_name(ctx, field)
 	case "description":
 		return ec.fieldContext_Link_description(ctx, field)
 	case "transfersControl":
 		return ec.fieldContext_Link_transfersControl(ctx, field)
-	case "updatedAt":
-		return ec.fieldContext_Link_updatedAt(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_Link_createdAt(ctx, field)
 	case "meshVersion":
@@ -18308,16 +17952,12 @@ func (ec *executionContext) childFields_LinkEdge(ctx context.Context, field grap
 
 func (ec *executionContext) childFields_LinkResponse(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "id":
-		return ec.fieldContext_LinkResponse_id(ctx, field)
 	case "name":
 		return ec.fieldContext_LinkResponse_name(ctx, field)
 	case "description":
 		return ec.fieldContext_LinkResponse_description(ctx, field)
 	case "messageType":
 		return ec.fieldContext_LinkResponse_messageType(ctx, field)
-	case "updatedAt":
-		return ec.fieldContext_LinkResponse_updatedAt(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_LinkResponse_createdAt(ctx, field)
 	}
@@ -19186,8 +18826,8 @@ func (ec *executionContext) childFields_Mesh(ctx context.Context, field graphql.
 		return ec.fieldContext_Mesh_updatedAt(ctx, field)
 	case "versions":
 		return ec.fieldContext_Mesh_versions(ctx, field)
-	case "draftVersion":
-		return ec.fieldContext_Mesh_draftVersion(ctx, field)
+	case "latestVersion":
+		return ec.fieldContext_Mesh_latestVersion(ctx, field)
 	case "labels":
 		return ec.fieldContext_Mesh_labels(ctx, field)
 	case "versionByLabel":

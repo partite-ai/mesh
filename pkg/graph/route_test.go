@@ -27,7 +27,7 @@ func routeTestResolver(t *testing.T) (*Resolver, *tx.DB) {
 	return r, txDB
 }
 
-// routeTestMesh creates a mesh, along with the model set its draft version needs.
+// routeTestMesh creates a mesh, along with the model set its first version needs.
 func routeTestMesh(t *testing.T, r *Resolver, txDB *tx.DB, name string) common.EntityID[configuration.Mesh] {
 	t.Helper()
 	modelSetID := testModelSet(t, txDB, name)
@@ -91,8 +91,8 @@ func routeSetting(id *common.EntityID[configuration.Route], name string, weights
 		setting.ID = graphql.OmittableOf(id)
 	}
 	for _, w := range weights {
-		// No mesh version, so every segment names the draft. That is what a route
-		// created alongside a new mesh can reach.
+		// No mesh version, so every segment names the latest version. That is what
+		// a route created alongside a new mesh can reach.
 		setting.Segments = append(setting.Segments, &model.NewRouteSegment{Weight: w})
 	}
 	return setting
@@ -124,13 +124,13 @@ func TestApplyMeshRouteSettingsReconcilesTheWholeSet(t *testing.T) {
 
 	routes := appliedRoutes(t, r, txDB, meshID, []*model.MeshRouteSettings{
 		routeSetting(nil, "canary", 10, 90),
-		routeSetting(nil, "all-draft", 100),
+		routeSetting(nil, "all-latest", 100),
 	})
 	if len(routes) != 2 {
 		t.Fatalf("expected two routes, got %d", len(routes))
 	}
 
-	canary, allDraft := routes[0], routes[1]
+	canary, allLatest := routes[0], routes[1]
 	if canary.Name != "canary" || len(canary.Segments) != 2 {
 		t.Fatalf("got %+v", canary)
 	}
@@ -146,7 +146,7 @@ func TestApplyMeshRouteSettingsReconcilesTheWholeSet(t *testing.T) {
 	if routes[0].Segments[0].Weight != 0 || routes[0].Segments[1].Weight != 100 {
 		t.Fatalf("expected the zero weight to be stored, got %+v", routes[0].Segments)
 	}
-	_ = allDraft
+	_ = allLatest
 }
 
 // Omitting the field leaves the routes alone; an empty list clears them.
@@ -237,7 +237,7 @@ func TestMeshReturnsItsRoutes(t *testing.T) {
 
 	appliedRoutes(t, r, txDB, mine, []*model.MeshRouteSettings{
 		routeSetting(nil, "canary", 10, 90),
-		routeSetting(nil, "all-draft", 100),
+		routeSetting(nil, "all-latest", 100),
 	})
 	appliedRoutes(t, r, txDB, theirs, []*model.MeshRouteSettings{
 		routeSetting(nil, "not-mine", 100),

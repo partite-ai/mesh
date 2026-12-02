@@ -9,10 +9,10 @@ import (
 )
 
 // pathTargets are the path patterns that name a mesh version or a route. A
-// mesh is reached only through one of its versions or its draft, so the draft
-// is never used by accident.
+// mesh is reached only through one of its versions or its latest version, so
+// the latest version is never used by accident.
 var pathTargets = []string{
-	"/meshes/{mesh_id}/draft",
+	"/meshes/{mesh_id}/latest",
 	"/meshes/{mesh_id}/versions/{version_ordinal}",
 	"/meshes/{mesh_id}/version_labels/{version_label}",
 	"/routes/{route_id}",
@@ -27,7 +27,7 @@ type pathTarget struct {
 }
 
 // pathTargetOf reads the target of a request matched by one of pathTargets. A
-// mesh with neither a version nor a label is its draft.
+// mesh with neither a version nor a label is its latest version.
 func pathTargetOf(r *http.Request) (pathTarget, response) {
 	var target pathTarget
 	if routeID := r.PathValue("route_id"); routeID != "" {

@@ -934,11 +934,11 @@ func (r *meshResolver) Versions(ctx context.Context, obj *configuration.Mesh, fi
 	return (*model.MeshVersionsConnection)(conn), err
 }
 
-// DraftVersion is the resolver for the draftVersion field.
-func (r *meshResolver) DraftVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error) {
+// LatestVersion is the resolver for the latestVersion field.
+func (r *meshResolver) LatestVersion(ctx context.Context, obj *configuration.Mesh) (*configuration.MeshVersion, error) {
 	return log.Check(
-		r.meshVersionQueries.GetDraftMeshVersion(ctx, obj.ID),
-	).LogError(ctx, "failed to get draft mesh version")
+		r.meshVersionQueries.GetLatestMeshVersion(ctx, obj.ID),
+	).LogError(ctx, "failed to get latest mesh version")
 }
 
 // Labels is the resolver for the labels field.
@@ -1409,7 +1409,7 @@ func (r *mutationResolver) CreateAgent(ctx context.Context, input model.NewAgent
 }
 
 // UpdateAgent is the resolver for the updateAgent field.
-func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateDraftMeshes *bool) (*configuration.AgentVersion, error) {
+func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.EntityID[configuration.Agent], input model.UpdateAgent, updateMeshes *bool) (*configuration.AgentVersion, error) {
 	if input.Skills.IsSet() {
 		if err := r.checkSkillsDeclareDifferentNames(ctx, input.Skills.Value()); err != nil {
 			return nil, err
@@ -1702,9 +1702,9 @@ func (r *mutationResolver) UpdateAgent(ctx context.Context, agentID common.Entit
 		}
 	}
 
-	if updateDraftMeshes != nil && *updateDraftMeshes {
-		if err := r.moveDraftMeshesToAgentVersion(ctx, agentVersion); err != nil {
-			log.Error(ctx, "failed to move draft meshes to the new agent version", "agent", agentID, "error", err)
+	if updateMeshes != nil && *updateMeshes {
+		if err := r.moveMeshesToAgentVersion(ctx, agentVersion); err != nil {
+			log.Error(ctx, "failed to move meshes to the new agent version", "agent", agentID, "error", err)
 			return nil, err
 		}
 	}
@@ -1919,7 +1919,11 @@ func (r *mutationResolver) CopyMesh(ctx context.Context, meshID common.EntityID[
 	if err != nil {
 		return nil, err
 	}
-	mv, err := r.meshVersionQueries.GetDraftMeshVersion(ctx, meshID)
+	mv, err := r.meshVersionQueries.GetLatestMeshVersion(ctx, meshID)
+	if err != nil {
+		return nil, err
+	}
+	graph, err := r.meshVersionGraph(ctx, mv.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1959,7 +1963,7 @@ func (r *mutationResolver) CopyMesh(ctx context.Context, meshID common.EntityID[
 			if err != nil {
 				return nil, err
 			}
-			if err := r.copyMeshDraft(ctx, mv.ID, newMeshVersion.MeshID); err != nil {
+			if err := r.writeMeshVersionGraph(ctx, newMeshVersion.ID, graph); err != nil {
 				return nil, err
 			}
 
@@ -1982,10 +1986,15 @@ func (r *mutationResolver) CopyMesh(ctx context.Context, meshID common.EntityID[
 
 // CreateMesh is the resolver for the createMesh field.
 func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) (*configuration.MeshVersion, error) {
-	// The whole of what was asked for is read before anything is written, so a
-	// mesh whose links name an agent that is not there writes nothing.
-	if err := checkNewMesh(input); err != nil {
-		return nil, err
+	// The graph comes first, so a mesh whose graph is refused writes nothing
+	// of its own.
+	var graph *meshgraph.VersionGraph
+	if settings := input.Graph.Value(); settings != nil {
+		var err error
+		if graph, err = r.meshGraphOf(ctx, settings); err != nil {
+			log.Error(ctx, "failed to read the graph of a new mesh", "error", err)
+			return nil, err
+		}
 	}
 
 	mesh, err := r.meshQueries.CreateMesh(ctx, &configuration.MeshCreateParams{
@@ -1999,75 +2008,19 @@ func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) 
 		log.Error(ctx, "failed to create mesh", "error", err)
 		return nil, err
 	}
-
-	// The agents come first, because the inputs and the links name them.
-	agents := make(map[string]meshAgent, len(input.Agents.Value()))
-	for _, newAgent := range input.Agents.Value() {
-		version, err := r.CreateAgent(ctx, *newAgent)
-		if err != nil {
-			log.Error(ctx, "failed to create the agent of a mesh",
-				"mesh", mesh.ID, "agent", newAgent.Name, "error", err)
-			return nil, err
-		}
-		agents[newAgent.Name] = meshAgent{id: version.AgentID, version: version.ID}
-	}
-
-	// The inputs and links are written in one edit, so they can come in any
-	// order.
-	if _, err := r.editMeshDraft(ctx, mesh.ID, func(editor *meshgraph.DraftEditor) error {
-		for _, newInput := range input.Inputs.Value() {
-			agent, err := meshAgentOf(agents, newInput.AgentID, newInput.AgentName, "input "+newInput.Name)
-			if err != nil {
-				return err
-			}
-			agentVersionID, err := r.meshAgentVersion(ctx, "input", agent.id, agent.versionID())
-			if err != nil {
-				return err
-			}
-			if err := editor.AddInput(meshgraph.DraftInput{
-				Name:           newInput.Name,
-				AgentVersionID: agentVersionID,
-				Responses:      inputDraftResponses(newInput.Responses.Value()),
-			}); err != nil {
-				return err
-			}
-		}
-		for _, newLink := range input.Links.Value() {
-			from, err := meshAgentOf(agents, newLink.FromAgentID, newLink.FromAgentName, "link "+newLink.Name)
-			if err != nil {
-				return err
-			}
-			to, err := meshAgentOf(agents, newLink.ToAgentID, newLink.ToAgentName, "link "+newLink.Name)
-			if err != nil {
-				return err
-			}
-			fromVersionID, err := r.meshAgentVersion(ctx, "from", from.id, from.versionID())
-			if err != nil {
-				return err
-			}
-			toVersionID, err := r.meshAgentVersion(ctx, "to", to.id, to.versionID())
-			if err != nil {
-				return err
-			}
-			if err := editor.AddLink(meshgraph.DraftLink{
-				FromAgentVersionID: fromVersionID,
-				ToAgentVersionID:   toVersionID,
-				Name:               newLink.Name,
-				Description:        optional.Of(newLink.Description),
-				TransfersControl:   newLink.TransfersControl,
-				Responses:          linkDraftResponses(newLink.Responses.Value()),
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		log.Error(ctx, "failed to add the inputs and links of a mesh", "mesh", mesh.ID, "error", err)
+	version, err := r.meshVersionQueries.GetLatestMeshVersion(ctx, mesh.ID)
+	if err != nil {
 		return nil, err
 	}
+	if graph != nil {
+		if err := r.writeMeshVersionGraph(ctx, version.ID, graph); err != nil {
+			log.Error(ctx, "failed to write the graph of a new mesh", "mesh", mesh.ID, "error", err)
+			return nil, err
+		}
+	}
 
-	// A new mesh has only a draft version, so a route created here reaches it by
-	// leaving a segment's meshVersionID out.
+	// A new mesh has only its first version, so a route created here reaches it
+	// by leaving a segment's meshVersionID out.
 	if err := r.applyMeshRouteSettings(ctx, mesh.ID, input.Routes.Value()); err != nil {
 		return nil, err
 	}
@@ -2075,38 +2028,47 @@ func (r *mutationResolver) CreateMesh(ctx context.Context, input model.NewMesh) 
 		log.Error(ctx, "failed to attach mesh boundaries", "mesh", mesh.ID, "error", err)
 		return nil, err
 	}
-
-	return log.Check(
-		r.meshVersionQueries.GetDraftMeshVersion(ctx, mesh.ID),
-	).LogError(ctx, "failed to get draft mesh version")
+	return version, nil
 }
 
 // UpdateMesh is the resolver for the updateMesh field.
 func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityID[configuration.Mesh], input model.UpdateMesh) (*configuration.MeshVersion, error) {
-	mesh, err := r.meshQueries.UpdateMesh(ctx, meshID, &configuration.MeshUpdateParams{
+	if _, err := r.meshQueries.UpdateMesh(ctx, meshID, &configuration.MeshUpdateParams{
 		Name:          OptOfOmittable(input.Name),
 		Description:   OptOfOmittable(input.Description),
 		Tags:          tagsOfOmittable(input.Tags),
 		MemoryStoreID: OptOfOmittable(input.MemoryStoreID),
-	})
-	if err != nil {
+	}); err != nil {
 		log.Error(ctx, "failed to update mesh", "mesh", meshID, "error", err)
 		return nil, err
 	}
 
-	dv, err := log.Check(
-		r.meshVersionQueries.GetDraftMeshVersion(ctx, mesh.ID),
-	).LogError(ctx, "failed to get draft mesh version")
-	if err != nil {
-		log.Error(ctx, "failed to get draft mesh version after updating mesh", "mesh", meshID, "error", err)
-		return nil, err
-	}
-
-	if input.ModelSetID.IsSet() && input.ModelSetID.Value() != nil {
-		dv, err = log.Check(
-			r.meshVersionQueries.UpdateModelSet(ctx, dv.ID, *input.ModelSetID.Value()),
-		).LogError(ctx, "failed to update mesh version model set")
+	// A model set or a graph makes a new version, which takes whichever of the
+	// two was left out from the latest version.
+	modelSetID := input.ModelSetID.Value()
+	settings := input.Graph.Value()
+	if modelSetID != nil || settings != nil {
+		latest, err := r.meshVersionQueries.GetLatestMeshVersion(ctx, meshID)
 		if err != nil {
+			log.Error(ctx, "failed to get latest mesh version", "mesh", meshID, "error", err)
+			return nil, err
+		}
+		versionModelSetID := latest.ModelSetID
+		if modelSetID != nil {
+			versionModelSetID = *modelSetID
+		}
+		var graph *meshgraph.VersionGraph
+		if settings != nil {
+			graph, err = r.meshGraphOf(ctx, settings)
+		} else {
+			graph, err = r.meshVersionGraph(ctx, latest.ID)
+		}
+		if err != nil {
+			log.Error(ctx, "failed to read the graph of a new mesh version", "mesh", meshID, "error", err)
+			return nil, err
+		}
+		if _, err := r.writeMeshVersion(ctx, meshID, versionModelSetID, graph); err != nil {
+			log.Error(ctx, "failed to write a new mesh version", "mesh", meshID, "error", err)
 			return nil, err
 		}
 	}
@@ -2123,536 +2085,65 @@ func (r *mutationResolver) UpdateMesh(ctx context.Context, meshID common.EntityI
 		}
 	}
 
-	return dv, err
-}
-
-// AddMeshInput is the resolver for the addMeshInput field.
-func (r *mutationResolver) AddMeshInput(ctx context.Context, meshID common.EntityID[configuration.Mesh], input model.NewInput) (*configuration.Input, error) {
-	var agentID common.EntityID[configuration.Agent]
-
-	if existingAgentID := input.AgentID.Value(); existingAgentID != nil {
-		agentID = *existingAgentID
-	} else if newAgent := input.Agent.Value(); newAgent != nil {
-		av, err := r.CreateAgent(ctx, model.NewAgent{
-			Name:             newAgent.Name,
-			TaskInstructions: newAgent.TaskInstructions,
-			ModelComplexity:  newAgent.ModelComplexity,
-			InputMessageType: newAgent.InputMessageType,
-		})
-
-		if err != nil {
-			log.Error(ctx, "failed to create agent for input", "mesh", meshID, "error", err)
-			return nil, err
-		}
-
-		agentID = av.AgentID
-	} else {
-		return nil, fmt.Errorf("either AgentID or NewAgent must be set")
-	}
-
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		agentVersionID, err := r.meshAgentVersion(ctx, "input", agentID, optional.Uninitialized[configuration.AgentVersionID]())
-		if err != nil {
-			return err
-		}
-		return editor.AddInput(meshgraph.DraftInput{
-			Name:           input.Name,
-			AgentVersionID: agentVersionID,
-			Responses:      inputDraftResponses(input.Responses.Value()),
-		})
-	})
-	if err != nil {
-		log.Error(ctx, "failed to create input", "mesh", meshID, "error", err)
-		return nil, err
-	}
-	return draft.input(input.Name), nil
-}
-
-// RemoveMeshInput is the resolver for the removeMeshInput field.
-func (r *mutationResolver) RemoveMeshInput(ctx context.Context, meshID common.EntityID[configuration.Mesh], name string) (*model.DeleteResult, error) {
-	var removedID configuration.InputID
-	if _, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		var err error
-		removedID, err = editor.RemoveInput(name)
-		return err
-	}); err != nil {
-		log.Error(ctx, "failed to delete input", "mesh", meshID, "name", name, "error", err)
-		return nil, err
-	}
-
-	return &model.DeleteResult{
-		ID:      removedID.ExternalRepresentation(),
-		Success: true,
-	}, nil
-}
-
-// AddMeshLink is the resolver for the addMeshLink field.
-func (r *mutationResolver) AddMeshLink(ctx context.Context, meshID common.EntityID[configuration.Mesh], newLink model.NewLink) (*configuration.Link, error) {
-	var toAgentID common.EntityID[configuration.Agent]
-	var toAgentVersionID *common.EntityID[configuration.AgentVersion]
-
-	if newLink.ToAgentID.IsSet() && newLink.ToAgentID.Value() != nil {
-		// A version is optional, as it is for the near end of the link: a link
-		// that names none takes the version the agent is on.
-		toAgentID = *newLink.ToAgentID.Value()
-		if newLink.ToAgentVersionID.IsSet() {
-			toAgentVersionID = newLink.ToAgentVersionID.Value()
-		}
-	} else if newToAgent := newLink.ToAgent.Value(); newToAgent != nil {
-		av, err := r.CreateAgent(ctx, model.NewAgent{
-			Name:             newToAgent.Name,
-			TaskInstructions: newToAgent.TaskInstructions,
-			ModelComplexity:  newToAgent.ModelComplexity,
-			InputMessageType: newToAgent.InputMessageType,
-		})
-
-		if err != nil {
-			log.Error(ctx, "failed to create target agent for link", "mesh", meshID, "error", err)
-			return nil, err
-		}
-
-		toAgentID = av.AgentID
-		toAgentVersionID = &av.ID
-	} else {
-		return nil, fmt.Errorf("either ToAgentID or ToAgent must be set")
-	}
-
-	var fromVersionID, toVersionID configuration.AgentVersionID
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		var err error
-		if fromVersionID, err = r.meshAgentVersion(ctx, "from", newLink.FromAgentID, OptOfOmittable(newLink.FromAgentVersionID)); err != nil {
-			return err
-		}
-		if toVersionID, err = r.meshAgentVersion(ctx, "to", toAgentID, optional.OfPtr(toAgentVersionID)); err != nil {
-			return err
-		}
-		return editor.AddLink(meshgraph.DraftLink{
-			FromAgentVersionID: fromVersionID,
-			ToAgentVersionID:   toVersionID,
-			Name:               newLink.Name,
-			Description:        optional.Of(newLink.Description),
-			TransfersControl:   newLink.TransfersControl,
-			Responses:          linkDraftResponses(newLink.Responses.Value()),
-		})
-	})
-	if err != nil {
-		log.Error(ctx, "failed to create link", "mesh", meshID, "error", err)
-		return nil, err
-	}
-	return draft.link(fromVersionID, toVersionID), nil
-}
-
-// RemoveMeshLink is the resolver for the removeMeshLink field.
-func (r *mutationResolver) RemoveMeshLink(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion]) (*model.DeleteResult, error) {
-	var removedID configuration.LinkID
-	if _, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		var err error
-		removedID, err = editor.RemoveLink(fromAgentVersionID, toAgentVersionID)
-		return err
-	}); err != nil {
-		log.Error(ctx, "failed to delete link", "mesh", meshID, "from", fromAgentVersionID, "to", toAgentVersionID, "error", err)
-		return nil, err
-	}
-
-	return &model.DeleteResult{
-		ID:      removedID.ExternalRepresentation(),
-		Success: true,
-	}, nil
-}
-
-// RemoveMeshLinkByStableID is the resolver for the removeMeshLinkByStableID field.
-func (r *mutationResolver) RemoveMeshLinkByStableID(ctx context.Context, stableID configuration.LinkStableID) (*model.DeleteResult, error) {
-	link, meshID, err := r.draftLinkByStableID(ctx, stableID)
-	if err != nil {
-		return nil, err
-	}
-	return r.RemoveMeshLink(ctx, meshID, link.FromAgentVersionID, link.ToAgentVersionID)
+	return log.Check(
+		r.meshVersionQueries.GetLatestMeshVersion(ctx, meshID),
+	).LogError(ctx, "failed to get latest mesh version")
 }
 
 // UpdateMeshAgentVersion is the resolver for the updateMeshAgentVersion field.
 func (r *mutationResolver) UpdateMeshAgentVersion(ctx context.Context, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], targetAgentVersionID common.EntityID[configuration.AgentVersion]) (*configuration.MeshVersion, error) {
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.ReplaceAgentVersion(agentVersionID, targetAgentVersionID)
-	})
-	if err != nil {
-		log.Error(ctx, "failed to update mesh agent versions", "mesh", meshID, "error", err)
-		return nil, err
+	latest, err := r.meshVersionQueries.GetLatestMeshVersion(ctx, meshID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, explainedNotFound(err, "mesh not found")
 	}
-	return draft.version, nil
-}
-
-// UpdateMeshAgent is the resolver for the updateMeshAgent field.
-func (r *mutationResolver) UpdateMeshAgent(ctx context.Context, meshID common.EntityID[configuration.Mesh], agentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateMeshAgent) (*configuration.AgentVersion, error) {
-	// The draft is checked to use agent version agentVersionID when the new
-	// version takes its place, at the end.
-	// The name and description are the agent's, and one left out is kept.
-	updateAgent := model.UpdateAgent{
-		Name:        input.Name,
-		Description: input.Description,
-	}
-
-	av, err := r.agentVersionQueries.GetAgentVersion(ctx, configuration.AgentVersionID(agentVersionID))
 	if err != nil {
 		return nil, err
 	}
-
-	// Every version field is given, from the input or from the version the mesh
-	// uses: one left out would be copied from the agent's latest version.
-	if input.Tags.IsSet() {
-		updateAgent.Tags = input.Tags
-	} else {
-		updateAgent.Tags = graphql.OmittableOf(av.Tags)
+	if _, err := r.agentVersionQueries.GetAgentVersion(ctx, targetAgentVersionID); errors.Is(err, sql.ErrNoRows) {
+		return nil, explainedNotFound(err, "agent version "+targetAgentVersionID.ExternalRepresentation()+" not found")
+	} else if err != nil {
+		return nil, err
 	}
-
-	if input.Identity.IsSet() {
-		updateAgent.Identity = input.Identity
-	} else if av.Identity.HasValue() {
-		v := av.Identity.Value()
-		updateAgent.Identity = graphql.OmittableOf(&v)
-	} else {
-		updateAgent.Identity = graphql.OmittableOf[*string](nil)
-	}
-
-	if input.TaskInstructions.IsSet() {
-		updateAgent.TaskInstructions = graphql.OmittableOf(input.TaskInstructions.Value())
-	} else {
-		v := av.TaskInstructions
-		updateAgent.TaskInstructions = graphql.OmittableOf(&v)
-	}
-
-	if input.ModelComplexity.IsSet() {
-		updateAgent.ModelComplexity = graphql.OmittableOf(input.ModelComplexity.Value())
-	} else {
-		v := av.ModelComplexity
-		updateAgent.ModelComplexity = graphql.OmittableOf(&v)
-	}
-
-	if input.InputMessageType.IsSet() {
-		updateAgent.InputMessageType = input.InputMessageType
-	} else {
-		updateAgent.InputMessageType = graphql.OmittableOf(av.InputMessageType)
-	}
-
-	if input.SendThinkingToUser.IsSet() {
-		updateAgent.SendThinkingToUser = graphql.OmittableOf(input.SendThinkingToUser.Value())
-	} else {
-		v := av.SendThinkingToUser.Value()
-		updateAgent.SendThinkingToUser = graphql.OmittableOf(&v)
-	}
-
-	if input.SendMessagesToUser.IsSet() {
-		updateAgent.SendMessagesToUser = graphql.OmittableOf(input.SendMessagesToUser.Value())
-	} else {
-		v := av.SendMessagesToUser.Value()
-		updateAgent.SendMessagesToUser = graphql.OmittableOf(&v)
-	}
-
-	if input.McpConnections.IsSet() {
-		updateAgent.McpConnections = input.McpConnections
-	} else {
-		mcpAssocs, err := r.mcpConnectionAgentAssociationQueries.FindMcpConnectionAgentAssociationsForAgentVersion(ctx, av.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		var modelMcpAssocs []*model.NewMcpConnectionAgentAssociation
-		for _, assoc := range mcpAssocs {
-			var modelAssoc model.NewMcpConnectionAgentAssociation
-			modelAssoc.McpConnectionID = assoc.McpConnectionID
-			if assoc.ToolFilter != nil {
-				switch assoc.ToolFilter.FilterType {
-				case configuration.McpConnectionToolFilterTypeNone:
-					modelAssoc.FilterType = model.ToolFilterTypeNone
-				case configuration.McpConnectionToolFilterTypeList:
-					modelAssoc.FilterType = model.ToolFilterTypeList
-					modelAssoc.ToolNames = graphql.OmittableOf(assoc.ToolFilter.ToolList)
-				case configuration.McpConnectionToolFilterTypePattern:
-					modelAssoc.FilterType = model.ToolFilterTypePattern
-					modelAssoc.ToolNamePattern = graphql.OmittableOf(&assoc.ToolFilter.ToolPattern)
-				}
-			} else {
-				modelAssoc.FilterType = model.ToolFilterTypeNone
-			}
-			modelMcpAssocs = append(modelMcpAssocs, &modelAssoc)
-		}
-		updateAgent.McpConnections = graphql.OmittableOf(modelMcpAssocs)
-	}
-
-	if input.Particles.IsSet() {
-		updateAgent.Particles = input.Particles
-	} else {
-		particleAssocs, err := r.particleAgentAssociationQueries.FindParticleAgentAssociationsForAgentVersion(ctx, av.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		var modelParticleAssocs []*model.NewParticleAgentAssociation
-		for _, assoc := range particleAssocs {
-			var modelAssoc model.NewParticleAgentAssociation
-			modelAssoc.InstalledParticleID = assoc.InstalledParticleID
-			if assoc.ToolFilter != nil {
-				switch assoc.ToolFilter.FilterType {
-				case configuration.InstalledParticleToolFilterTypeNone:
-					modelAssoc.FilterType = model.ToolFilterTypeNone
-				case configuration.InstalledParticleToolFilterTypeList:
-					modelAssoc.FilterType = model.ToolFilterTypeList
-					modelAssoc.ToolNames = graphql.OmittableOf(assoc.ToolFilter.ToolList)
-				case configuration.InstalledParticleToolFilterTypePattern:
-					modelAssoc.FilterType = model.ToolFilterTypePattern
-					modelAssoc.ToolNamePattern = graphql.OmittableOf(&assoc.ToolFilter.ToolPattern)
-				}
-			} else {
-				modelAssoc.FilterType = model.ToolFilterTypeNone
-			}
-			modelParticleAssocs = append(modelParticleAssocs, &modelAssoc)
-		}
-		updateAgent.Particles = graphql.OmittableOf(modelParticleAssocs)
-	}
-
-	if input.ClientTasks.IsSet() {
-		updateAgent.ClientTasks = input.ClientTasks
-	} else {
-		taskAssocs, err := r.taskAgentAssociationQueries.FindTaskAgentAssociationsForAgentVersion(ctx, av.ID)
-		if err != nil {
-			return nil, err
-		}
-		modelTaskAssocs := make([]*model.NewClientTaskAgentAssociation, 0, len(taskAssocs))
-		for _, assoc := range taskAssocs {
-			modelTaskAssocs = append(modelTaskAssocs, &model.NewClientTaskAgentAssociation{
-				ClientTaskDefinitionID: assoc.TaskDefinitionID,
-			})
-		}
-		updateAgent.ClientTasks = graphql.OmittableOf(modelTaskAssocs)
-	}
-
-	if input.Skills.IsSet() {
-		updateAgent.Skills = input.Skills
-	} else {
-		skillAssocs, err := r.skillAgentAssociationQueries.FindSkillAgentAssociationsForAgentVersion(ctx, av.ID)
-		if err != nil {
-			return nil, err
-		}
-		modelSkillAssocs := make([]*model.NewSkillAgentAssociation, 0, len(skillAssocs))
-		for _, assoc := range skillAssocs {
-			modelSkillAssocs = append(modelSkillAssocs, &model.NewSkillAgentAssociation{
-				SkillID: assoc.SkillID,
-			})
-		}
-		updateAgent.Skills = graphql.OmittableOf(modelSkillAssocs)
-	}
-
-	if input.MemoryInteractionProfiles.IsSet() {
-		updateAgent.MemoryInteractionProfiles = input.MemoryInteractionProfiles
-	} else {
-		profileAssocs, err := r.memoryInteractionProfileAgentAssociationQueries.FindMemoryInteractionProfileAgentAssociationsForAgentVersion(ctx, av.ID)
-		if err != nil {
-			return nil, err
-		}
-		modelProfileAssocs := make([]*model.NewMemoryInteractionProfileAgentAssociation, 0, len(profileAssocs))
-		for _, assoc := range profileAssocs {
-			modelProfileAssocs = append(modelProfileAssocs, &model.NewMemoryInteractionProfileAgentAssociation{
-				MemoryInteractionProfileID: assoc.MemoryInteractionProfileID,
-			})
-		}
-		updateAgent.MemoryInteractionProfiles = graphql.OmittableOf(modelProfileAssocs)
-	}
-
-	update := false
-	newAV, err := r.UpdateAgent(ctx, av.AgentID, updateAgent, &update)
+	graph, err := r.meshVersionGraph(ctx, latest.ID)
 	if err != nil {
 		return nil, err
 	}
-
-	_, err = r.UpdateMeshAgentVersion(ctx, meshID, av.ID, newAV.ID)
-	if err != nil {
+	if !slices.Contains(graph.AgentVersionIDs(), agentVersionID) {
+		return nil, perrors.WithErrorCategory(fmt.Errorf("the mesh's latest version does not use agent version %s",
+			agentVersionID.ExternalRepresentation()), perrors.ErrorCategoryNotFound)
+	}
+	if err := graph.ReplaceAgentVersion(agentVersionID, targetAgentVersionID); err != nil {
 		return nil, err
 	}
-
-	return newAV, nil
-}
-
-// UpdateInput is the resolver for the updateInput field.
-func (r *mutationResolver) UpdateInput(ctx context.Context, meshID common.EntityID[configuration.Mesh], name string, input model.UpdateInput) (*configuration.Input, error) {
-	changes := meshgraph.InputChanges{
-		Name:           OptOfOmittable(input.Name),
-		AgentVersionID: OptOfOmittable(input.AgentVersionID),
-	}
-	if input.Responses.IsSet() {
-		changes.Responses = optional.Of(inputDraftResponses(input.Responses.Value()))
-	}
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.UpdateInput(name, changes)
-	})
-	if err != nil {
-		log.Error(ctx, "failed to update input", "mesh", meshID, "input", name, "error", err)
-		return nil, err
-	}
-	if changes.Name.HasValue() {
-		name = changes.Name.Value()
-	}
-	return draft.input(name), nil
-}
-
-// UpdateLink is the resolver for the updateLink field.
-func (r *mutationResolver) UpdateLink(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], input model.UpdateLink) (*configuration.Link, error) {
-	changes := meshgraph.LinkChanges{
-		FromAgentVersionID: OptOfOmittable(input.FromAgentVersionID),
-		ToAgentVersionID:   OptOfOmittable(input.ToAgentVersionID),
-		Name:               OptOfOmittable(input.Name),
-		Description:        OptOfOmittable(input.Description),
-		TransfersControl:   OptOfOmittable(input.TransfersControl),
-	}
-	if input.Responses.IsSet() {
-		changes.Responses = optional.Of(linkDraftResponses(input.Responses.Value()))
-	}
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.UpdateLink(fromAgentVersionID, toAgentVersionID, changes)
-	})
-	if err != nil {
-		log.Error(ctx, "failed to update link", "mesh", meshID, "from", fromAgentVersionID, "to", toAgentVersionID, "error", err)
-		return nil, err
-	}
-	if changes.FromAgentVersionID.HasValue() {
-		fromAgentVersionID = changes.FromAgentVersionID.Value()
-	}
-	if changes.ToAgentVersionID.HasValue() {
-		toAgentVersionID = changes.ToAgentVersionID.Value()
-	}
-	return draft.link(fromAgentVersionID, toAgentVersionID), nil
-}
-
-// UpdateLinkByStableID is the resolver for the updateLinkByStableID field.
-func (r *mutationResolver) UpdateLinkByStableID(ctx context.Context, stableID configuration.LinkStableID, input model.UpdateLink) (*configuration.Link, error) {
-	link, meshID, err := r.draftLinkByStableID(ctx, stableID)
-	if err != nil {
-		return nil, err
-	}
-	return r.UpdateLink(ctx, meshID, link.FromAgentVersionID, link.ToAgentVersionID, input)
-}
-
-// AddInputResponse is the resolver for the addInputResponse field.
-func (r *mutationResolver) AddInputResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], inputName string, inputResponse model.NewInputResponse) (*configuration.MeshVersion, error) {
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.AddInputResponse(inputName, meshgraph.DraftResponse{
-			Name:        inputResponse.Name,
-			Description: inputResponse.Description,
-			MessageType: inputResponse.MessageType,
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return draft.version, nil
-}
-
-// RemoveInputResponse is the resolver for the removeInputResponse field.
-func (r *mutationResolver) RemoveInputResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string) (*configuration.MeshVersion, error) {
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.RemoveInputResponse(inputName, inputResponseName)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return draft.version, nil
-}
-
-// UpdateInputResponse is the resolver for the updateInputResponse field.
-func (r *mutationResolver) UpdateInputResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], inputName string, inputResponseName string, inputResponse model.UpdateInputResponse) (*configuration.MeshVersion, error) {
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.UpdateInputResponse(inputName, inputResponseName, meshgraph.ResponseChanges{
-			Name:        OptOfOmittable(inputResponse.Name),
-			Description: OptOfOmittable(inputResponse.Description),
-			MessageType: OptOfOmittablePtr(inputResponse.MessageType),
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return draft.version, nil
-}
-
-// AddLinkResponse is the resolver for the addLinkResponse field.
-func (r *mutationResolver) AddLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) (*configuration.MeshVersion, error) {
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.AddLinkResponse(fromAgentVersionID, toAgentVersionID, meshgraph.DraftResponse{
-			Name:        linkResponse.Name,
-			Description: linkResponse.Description,
-			MessageType: linkResponse.MessageType,
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return draft.version, nil
-}
-
-// RemoveLinkResponse is the resolver for the removeLinkResponse field.
-func (r *mutationResolver) RemoveLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) (*configuration.MeshVersion, error) {
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.RemoveLinkResponse(fromAgentVersionID, toAgentVersionID, linkResponseName)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return draft.version, nil
-}
-
-// UpdateLinkResponse is the resolver for the updateLinkResponse field.
-func (r *mutationResolver) UpdateLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) (*configuration.MeshVersion, error) {
-	draft, err := r.editMeshDraft(ctx, meshID, func(editor *meshgraph.DraftEditor) error {
-		return editor.UpdateLinkResponse(fromAgentVersionID, toAgentVersionID, linkResponseName, meshgraph.ResponseChanges{
-			Name:        OptOfOmittable(linkResponse.Name),
-			Description: OptOfOmittable(linkResponse.Description),
-			MessageType: OptOfOmittablePtr(linkResponse.MessageType),
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return draft.version, nil
+	return log.Check(
+		r.writeMeshVersion(ctx, meshID, latest.ModelSetID, graph),
+	).LogError(ctx, "failed to write a new mesh version")
 }
 
 // LabelMeshVersion is the resolver for the labelMeshVersion field.
 func (r *mutationResolver) LabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion], label string, override bool) (*configuration.MeshVersion, error) {
 	mv, err := r.meshVersionQueries.GetMeshVersion(ctx, meshVersionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, explainedNotFound(err, "mesh version not found")
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	labeled, err := r.meshVersionQueries.GetMeshVersionByLabel(ctx, mv.MeshID, label)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
 		return nil, err
-	}
-
-	if labeled != nil && override {
+	case override:
 		_, err = log.Check(r.meshVersionQueries.UnlabelMeshVersion(ctx, labeled.ID)).LogError(ctx, "failed to unlabel mesh version")
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	_, err = log.Check(
-		r.meshVersionQueries.LabelMeshVersion(ctx, meshVersionID, label),
-	).LogError(ctx, "failed to label mesh version")
-	if err != nil {
-		return nil, err
-	}
-
-	return log.Check(
-		r.meshVersionQueries.GetMeshVersion(ctx, meshVersionID),
-	).LogError(ctx, "failed to set draft mesh version")
-}
-
-// LabelMeshDraft is the resolver for the labelMeshDraft field.
-func (r *mutationResolver) LabelMeshDraft(ctx context.Context, meshID common.EntityID[configuration.Mesh], label string) (*configuration.MeshVersion, error) {
-	version, err := r.meshVersionQueries.LabelMeshDraft(ctx, meshID, label)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil, explainedNotFound(err, "mesh not found")
-	case errors.Is(err, configuration.ErrDraftChanged):
-		return nil, perrors.Enhanced(err).WithCategory(perrors.ErrorCategoryConflict).WithUserMessage("Another operation changed the mesh's draft. Try again.")
-	}
-	return log.Check(version, err).LogError(ctx, "failed to label mesh draft")
+	version, err := r.meshVersionQueries.LabelMeshVersion(ctx, meshVersionID, label)
+	return log.Check(version, err).LogError(ctx, "failed to label mesh version")
 }
 
 // UnlabelMeshVersion is the resolver for the unlabelMeshVersion field.
@@ -2675,7 +2166,7 @@ func (r *mutationResolver) LabelAgentVersion(ctx context.Context, agentVersionID
 
 	return log.Check(
 		r.agentVersionQueries.GetAgentVersion(ctx, agentVersionID),
-	).LogError(ctx, "failed to set draft mesh version")
+	).LogError(ctx, "failed to get agent version")
 }
 
 // CreateMcpConnection is the resolver for the createMcpConnection field.
@@ -3104,13 +2595,6 @@ func (r *mutationResolver) DeleteConversations(ctx context.Context, conversation
 		}
 	}
 	return &model.DeleteResults{Ids: results}, nil
-}
-
-// Copies a mesh version and makes it the draft for the mesh.
-func (r *mutationResolver) MakeDraftMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error) {
-	return log.Check(
-		r.meshVersionQueries.CopyMeshVersion(ctx, meshVersionID, true),
-	).LogError(ctx, "failed to make draft mesh version")
 }
 
 // CreateAPIKey is the resolver for the createApiKey field.
