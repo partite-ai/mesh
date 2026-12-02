@@ -247,7 +247,7 @@ type MutationResolver interface {
 	AddLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponse model.NewLinkResponse) (*configuration.MeshVersion, error)
 	RemoveLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string) (*configuration.MeshVersion, error)
 	UpdateLinkResponse(ctx context.Context, meshID common.EntityID[configuration.Mesh], fromAgentVersionID common.EntityID[configuration.AgentVersion], toAgentVersionID common.EntityID[configuration.AgentVersion], linkResponseName string, linkResponse model.UpdateLinkResponse) (*configuration.MeshVersion, error)
-	LabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion], label string) (*configuration.MeshVersion, error)
+	LabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion], label string, override bool) (*configuration.MeshVersion, error)
 	LabelMeshDraft(ctx context.Context, meshID common.EntityID[configuration.Mesh], label string) (*configuration.MeshVersion, error)
 	UnlabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion]) (*configuration.MeshVersion, error)
 	LabelAgentVersion(ctx context.Context, agentVersionID common.EntityID[configuration.AgentVersion], label string) (*configuration.AgentVersion, error)
@@ -1998,6 +1998,14 @@ func (ec *executionContext) field_Mutation_labelMeshVersion_args(ctx context.Con
 		return nil, err
 	}
 	args["label"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "override",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["override"] = arg2
 	return args, nil
 }
 
@@ -24165,7 +24173,7 @@ func (ec *executionContext) _Mutation_labelMeshVersion(ctx context.Context, fiel
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().LabelMeshVersion(ctx, fc.Args["meshVersionID"].(common.EntityID[configuration.MeshVersion]), fc.Args["label"].(string))
+			return ec.Resolvers.Mutation().LabelMeshVersion(ctx, fc.Args["meshVersionID"].(common.EntityID[configuration.MeshVersion]), fc.Args["label"].(string), fc.Args["override"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.MeshVersion) graphql.Marshaler {

@@ -25,7 +25,7 @@ func labelTestDraft(t *testing.T, r *Resolver, txDB *tx.DB, meshID configuration
 func labelTestLabel(t *testing.T, r *Resolver, txDB *tx.DB, id configuration.MeshVersionID, label string) *configuration.MeshVersion {
 	t.Helper()
 	version, err := tx.DoTx(context.Background(), txDB, nil, func(ctx context.Context) (*configuration.MeshVersion, error) {
-		return (&mutationResolver{r}).LabelMeshVersion(ctx, id, label)
+		return (&mutationResolver{r}).LabelMeshVersion(ctx, id, label, true)
 	})
 	if err != nil {
 		t.Fatalf("LabelMeshVersion: %v", err)

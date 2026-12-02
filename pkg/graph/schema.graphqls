@@ -3235,7 +3235,7 @@ type Mutation {
     linkResponse: UpdateLinkResponse!
   ): MeshVersion!
 
-  labelMeshVersion(meshVersionID: MeshVersionID!, label: String!): MeshVersion!
+  labelMeshVersion(meshVersionID: MeshVersionID!, label: String!, override: Boolean! = true): MeshVersion!
   """
   Labels the mesh's draft, which freezes it, and starts a new draft with the same configuration. Returns the frozen version. The draft is found and labeled in one transaction. If another operation replaces the draft at the same time, the mutation fails with a conflict.
   """
