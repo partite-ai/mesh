@@ -419,6 +419,24 @@ In this mode, all data is stored in your environment, and no connection to the c
 CONFIGURATION_MODE=local go run ./cmd/server
 ```
 
+#### Homebrew
+
+On macOS or Linux, install and run Mesh directly:
+
+```shell
+brew install partite-ai/tap/partite-mesh
+CONFIGURATION_MODE=local partite-mesh
+```
+
+The server listens on port 8080 by default and stores data under `~/.partite`.
+See the environment variables below for configuration, including credential
+storage. Stop the server with Ctrl+C.
+
+For maintainers: stable tags publish standalone archives and update the Homebrew
+tap. Configure the `HOMEBREW_APP_CLIENT_ID` Actions repository variable and
+`HOMEBREW_APP_PRIVATE_KEY` Actions repository secret in this repository. The
+GitHub App must have contents write access to `partite-ai/homebrew-tap`.
+
 #### Docker
 
 ```shell
