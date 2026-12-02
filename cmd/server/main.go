@@ -141,7 +141,13 @@ type config struct {
 	TraceRetention        time.Duration `env:"TRACE_RETENTION"`
 }
 
+var version = "dev"
+
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
+		fmt.Println("partite-mesh", version)
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
