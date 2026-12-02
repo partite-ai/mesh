@@ -585,7 +585,7 @@ func TestUploaderTriesAFailedUploadAgainLater(t *testing.T) {
 		start := time.Now()
 		for _, wait := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
 			retryAt := uploader.uploadReady(ctx)
-			if got := retryAt.Sub(time.Now()); got != wait {
+			if got := time.Until(retryAt); got != wait {
 				t.Fatalf("after %d failures the upload waits %s, want %s", len(cloud.sent), got, wait)
 			}
 			sent := len(cloud.sent)

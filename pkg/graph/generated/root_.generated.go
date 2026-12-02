@@ -1293,7 +1293,7 @@ type ComplexityRoot struct {
 		InvokeMcpConnectionTool          func(childComplexity int, mcpConnectionID *common.EntityID[configuration.McpConnection], overrides *model.McpConnectionSettingsOverrides, toolName string, arguments interface{}) int
 		LabelAgentVersion                func(childComplexity int, agentVersionID common.EntityID[configuration.AgentVersion], label string) int
 		LabelMeshDraft                   func(childComplexity int, meshID common.EntityID[configuration.Mesh], label string) int
-		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string) int
+		LabelMeshVersion                 func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion], label string, override bool) int
 		MakeDraftMeshVersion             func(childComplexity int, meshVersionID common.EntityID[configuration.MeshVersion]) int
 		ProbeEmbeddingProfile            func(childComplexity int, credentials model.ModelProviderCredentials, configuration model.EmbeddingProfileConfigInput) int
 		ProbeModelProfile                func(childComplexity int, credentials model.ModelProviderCredentials, configuration model.ModelProfileConfigInput) int
@@ -7729,7 +7729,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.LabelMeshVersion(childComplexity, args["meshVersionID"].(common.EntityID[configuration.MeshVersion]), args["label"].(string)), true
+		return e.ComplexityRoot.Mutation.LabelMeshVersion(childComplexity, args["meshVersionID"].(common.EntityID[configuration.MeshVersion]), args["label"].(string), args["override"].(bool)), true
 
 	case "Mutation.makeDraftMeshVersion":
 		if e.ComplexityRoot.Mutation.MakeDraftMeshVersion == nil {
@@ -14656,7 +14656,7 @@ type Mutation {
     linkResponse: UpdateLinkResponse!
   ): MeshVersion!
 
-  labelMeshVersion(meshVersionID: MeshVersionID!, label: String!): MeshVersion!
+  labelMeshVersion(meshVersionID: MeshVersionID!, label: String!, override: Boolean! = false): MeshVersion!
   """
   Labels the mesh's draft, which freezes it, and starts a new draft with the same configuration. Returns the frozen version. The draft is found and labeled in one transaction. If another operation replaces the draft at the same time, the mutation fails with a conflict.
   """

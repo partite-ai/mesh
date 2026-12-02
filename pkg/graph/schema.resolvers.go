@@ -2613,10 +2613,27 @@ func (r *mutationResolver) UpdateLinkResponse(ctx context.Context, meshID common
 }
 
 // LabelMeshVersion is the resolver for the labelMeshVersion field.
-func (r *mutationResolver) LabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion], label string) (*configuration.MeshVersion, error) {
-	_, err := log.Check(
+func (r *mutationResolver) LabelMeshVersion(ctx context.Context, meshVersionID common.EntityID[configuration.MeshVersion], label string, override bool) (*configuration.MeshVersion, error) {
+	mv, err := r.meshVersionQueries.GetMeshVersion(ctx, meshVersionID)
+	if err != nil {
+		return nil, err
+	}
+
+	labeled, err := r.meshVersionQueries.GetMeshVersionByLabel(ctx, mv.MeshID, label)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	if labeled != nil && override {
+		_, err = log.Check(r.meshVersionQueries.UnlabelMeshVersion(ctx, labeled.ID)).LogError(ctx, "failed to unlabel mesh version")
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	_, err = log.Check(
 		r.meshVersionQueries.LabelMeshVersion(ctx, meshVersionID, label),
-	).LogError(ctx, "failed to tag mesh version")
+	).LogError(ctx, "failed to label mesh version")
 	if err != nil {
 		return nil, err
 	}
