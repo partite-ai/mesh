@@ -25,7 +25,7 @@ def entry(platform):
     name = f'partite-mesh-{platform}.tar.gz'
     return f'url "https://github.com/partite-ai/mesh/releases/download/{tag}/{name}"\n      sha256 "{checksums[name]}"'
 
-formula = f'''class PartiteMesh < Formula
+formula = f'''class Mesh < Formula
   desc "Partite Mesh server"
   homepage "https://partite.ai"
   version "{tag[1:]}"
