@@ -104,9 +104,9 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           gh release download "$RELEASE_TAG" --pattern checksums.txt --dir release
-          python3 scripts/update-homebrew.py "$RELEASE_TAG" release/checksums.txt homebrew-tap/Formula/partite-mesh.rb
+          python3 scripts/update-homebrew.py "$RELEASE_TAG" release/checksums.txt homebrew-tap/Formula/mesh.rb
           cd homebrew-tap
-          git add Formula/partite-mesh.rb
+          git add Formula/mesh.rb
           if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

@@ -73,7 +73,7 @@ The server doesn't check API keys unless you set `REQUIRE_AUTH=true`. Set it bef
 To install it with Homebrew, on macOS or Linux:
 
 ```shell
-brew install partite-ai/tap/partite-mesh
+brew install partite-ai/tap/mesh
 CONFIGURATION_MODE=local partite-mesh
 ```
 
