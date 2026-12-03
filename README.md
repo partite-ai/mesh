@@ -79,15 +79,16 @@ CONFIGURATION_MODE=local partite-mesh
 
 `partite-mesh` takes the same settings as `go run ./cmd/server`, such as `CLOUD_API_TOKEN` for cloud config.
 
-To run in Docker, build the image and keep its data in a volume:
+To run in Docker, keep its data in a volume:
 
 ```shell
-docker build -t partite-mesh .
 docker run -p 8080:8080 -v partite-data:/var/lib/partite \
-  -e CLOUD_API_TOKEN=<API key token> partite-mesh
+  -e CLOUD_API_TOKEN=<API key token> ghcr.io/partite-ai/mesh:beta
 ```
 
 For local config, pass `-e CONFIGURATION_MODE=local` instead of the token.
+
+The `beta` tag is the newest beta. To stay on one release, use the version of a [release](https://github.com/partite-ai/mesh/releases) without its `v`, such as `1.0.0-beta9`. The image is built for linux/amd64 and linux/arm64. To build it yourself, run `docker build -t partite-mesh .` in this repository.
 
 [Self-Hosting](https://docs.partite.ai/self-hosting/) has more, such as how to secure the server and upload traces. [environment_variables.md](environment_variables.md) lists every setting.
 
