@@ -45,7 +45,6 @@ jobs:
           if-no-files-found: error
   release:
     needs: build
-    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -67,11 +66,17 @@ jobs:
             echo "Release already published; leaving its assets unchanged."
             exit 0
           fi
+          release_flags=(--latest)
+          prerelease_flags=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            release_flags=(--latest=false)
+            prerelease_flags=(--prerelease)
+          fi
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes "${prerelease_flags[@]}"
           fi
           gh release upload "$RELEASE_TAG" ./*.tar.gz checksums.txt --clobber
-          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh release edit "$RELEASE_TAG" --draft=false "${release_flags[@]}" "${prerelease_flags[@]}"
   homebrew:
     needs: release
     runs-on: ubuntu-24.04

@@ -7,8 +7,8 @@ import sys
 if len(sys.argv) != 4:
     sys.exit('usage: update-homebrew.py TAG CHECKSUMS OUTPUT')
 tag, checksums_path, output_path = sys.argv[1:]
-if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
-    sys.exit('Homebrew releases require a stable tag such as v0.1.0')
+if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?', tag):
+    sys.exit('Homebrew releases require a version tag such as v1.0.0 or v1.0.0-beta8')
 checksums = {}
 for line in pathlib.Path(checksums_path).read_text().splitlines():
     digest, name = line.split(maxsplit=1)
