@@ -1,9 +1,16 @@
 package rest
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/partite-ai/mesh/pkg/runtime/conversation"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
@@ -129,4 +136,49 @@ func TestReadMCPRequestProgress(t *testing.T) {
 	if !progress.final.HasValue() || progress.final.Value().ID != 5 {
 		t.Errorf("final = %v, want the response", progress.final)
 	}
+}
+
+// A tool call that sends nothing for longer than a load balancer allows gets a
+// keep-alive comment on its response stream, and its result after that.
+func TestASilentMCPToolCallIsKeptAlive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		server := sdk.NewServer(&sdk.Implementation{Name: "test", Version: "1"}, nil)
+		server.AddTool(&sdk.Tool{Name: "slow", InputSchema: map[string]any{"type": "object"}},
+			func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+				<-release
+				return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil
+			})
+		opts := mcpHandlerOptions
+		handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &opts)
+
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"slow","arguments":{}}}`
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		r.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+		w := &streamResponse{t: t, header: http.Header{}}
+		served := make(chan struct{})
+		go func() {
+			handler.ServeHTTP(w, r)
+			close(served)
+		}()
+
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		if got := w.body.String(); got != ":\n\n" {
+			t.Errorf("after 15 silent seconds the stream holds %q, want one keep-alive comment", got)
+		}
+
+		close(release)
+		<-served
+		w.done = true
+		if got := w.body.String(); !strings.Contains(got, `"text":"done"`) {
+			t.Errorf("the stream holds %q, want the tool's result after the keep-alive", got)
+		}
+
+		// Nothing is written once the response is done.
+		time.Sleep(time.Minute)
+		synctest.Wait()
+	})
 }

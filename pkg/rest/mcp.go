@@ -206,10 +206,18 @@ func (a *MCPAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	server := res.server.newServer(r.Context())
-	sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{
-		Stateless:                    true,
-		PropagateRequestCancellation: true,
-	}).ServeHTTP(w, r)
+	opts := mcpHandlerOptions
+	sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &opts).ServeHTTP(w, r)
+}
+
+// mcpHandlerOptions are the options of the SDK handler that serves MCP. A tool
+// call can run for minutes without a message, and a load balancer closes a
+// connection that is idle for 60 seconds, so an idle response stream gets an
+// SSE comment as often as the event streams in responses.go get a ping.
+var mcpHandlerOptions = sdk.StreamableHTTPOptions{
+	Stateless:                    true,
+	PropagateRequestCancellation: true,
+	StreamKeepAlive:              15 * time.Second,
 }
 
 // refuseBatch reads the body of a POST, and refuses it when it is a JSON-RPC

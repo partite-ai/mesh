@@ -12,13 +12,14 @@ RUN go mod download
 COPY . .
 
 # Build for target platform
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /src/bin/partite-server ./cmd/server
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /src/bin/partite-mesh ./cmd/server
 RUN mkdir -p /var/lib/partite
 
 # Distroless runtime stage
 FROM --platform=$TARGETPLATFORM gcr.io/distroless/static-debian12 AS runtime
 # Copy the pre-built binary from builder stage
-COPY --from=builder /src/bin/partite-server /partite-server
+COPY --from=builder /src/bin/partite-mesh /partite-mesh
 COPY --from=builder --chown=nonroot:nonroot /var/lib/partite /var/lib/partite
 
 USER nonroot:nonroot
@@ -32,4 +33,4 @@ ENV FILESTORE_ROOT_DIR=/var/lib/partite/files
 ENV BLOB_DIR=/var/lib/partite/assets
 ENV CLOUD_CONFIG_CACHE_DIR=/var/lib/partite/cloud/configuration
 ENV PARTICLE_BLOB_CACHE_DIR=/var/lib/partite/particles/blobs
-CMD ["/partite-server"]
+CMD ["/partite-mesh"]

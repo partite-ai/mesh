@@ -1,0 +1,15 @@
+.git
+.github
+.vscode
+.data
+.env
+**/.DS_Store
+**/__debug_bin*
+**/target
+**/node_modules
+pkg/webhook/runtimes/js/build
+**/*.db
+**/*.db-*
+TODO.txt
+Agents.md
+pkg/datastore/configuration/migrations/sqlite/99999999999999_testing.sql
