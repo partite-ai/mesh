@@ -35,7 +35,7 @@ async fn main() -> Result<()> {
     // Removing the init export corrupts the component, so it stays.
     wizer.keep_init_func(true);
 
-    let snapshot = wizer
+    let (snapshot, _) = wizer
         .run_component(&mut store, &wasm, async |store: &mut Store<()>, component: &Component| {
             let mut linker: Linker<()> = Linker::new(store.engine());
             define_types(&mut linker, component)?;
