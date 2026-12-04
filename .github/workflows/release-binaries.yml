@@ -23,10 +23,10 @@ jobs:
           - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Build and verify server
@@ -38,7 +38,7 @@ jobs:
           go build -trimpath -ldflags "-s -w -X main.version=$RELEASE_TAG" -o dist/partite-mesh ./cmd/server
           test "$(dist/partite-mesh --version)" = "partite-mesh $RELEASE_TAG"
           tar -czf "dist/partite-mesh-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" -C dist partite-mesh -C "$GITHUB_WORKSPACE" README.md LICENSE.md
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: partite-mesh-${{ matrix.os }}-${{ matrix.arch }}
           path: dist/*.tar.gz
@@ -48,12 +48,21 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: partite-mesh-*
           merge-multiple: true
           path: dist
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum partite-mesh-darwin-arm64.tar.gz partite-mesh-darwin-amd64.tar.gz partite-mesh-linux-arm64.tar.gz partite-mesh-linux-amd64.tar.gz > checksums.txt
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,7 +70,6 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           cd dist
-          sha256sum partite-mesh-darwin-arm64.tar.gz partite-mesh-darwin-amd64.tar.gz partite-mesh-linux-arm64.tar.gz partite-mesh-linux-amd64.tar.gz > checksums.txt
           if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft | grep -qx false; then
             echo "Release already published; leaving its assets unchanged."
             exit 0
@@ -80,11 +88,12 @@ jobs:
   homebrew:
     needs: release
     runs-on: ubuntu-24.04
+    environment: release
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/create-github-app-token@v3
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: tap-token
         with:
           client-id: ${{ vars.HOMEBREW_APP_CLIENT_ID }}
@@ -92,7 +101,7 @@ jobs:
           owner: partite-ai
           repositories: homebrew-tap
           permission-contents: write
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: partite-ai/homebrew-tap
           token: ${{ steps.tap-token.outputs.token }}
