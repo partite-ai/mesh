@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -46,15 +47,18 @@ func (c *meshBuildCounter) BuildMesh(*meshgraph.Graph) (*mesh.Mesh, error) {
 	return nil, nil
 }
 
-// postMCP sends one MCP request to the latest version of meshID, as a client of the
-// 2026-07-28 protocol with the Tasks extension sends it, and returns the
-// result, or the error message.
+// postMCP sends one request to the latest version of meshID and returns the
+// result or the error message. The client uses the 2026-07-28 protocol and
+// supports the Tasks extension and form elicitation.
 func postMCP(t *testing.T, api *MCPAPI, meshID, method string, params map[string]any) (map[string]any, string) {
 	t.Helper()
 	params["_meta"] = map[string]any{
-		"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
-		"io.modelcontextprotocol/clientCapabilities": map[string]any{"extensions": map[string]any{mcpTasksExtension: map[string]any{}}},
-		"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "test", "version": "1"},
+		"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+		"io.modelcontextprotocol/clientCapabilities": map[string]any{
+			"extensions":  map[string]any{mcpTasksExtension: map[string]any{}},
+			"elicitation": map[string]any{"form": map[string]any{}},
+		},
+		"io.modelcontextprotocol/clientInfo": map[string]any{"name": "test", "version": "1"},
 	}
 	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 	if err != nil {
@@ -224,5 +228,37 @@ func TestMCPListsToolsForTheConversationModificationsMake(t *testing.T) {
 	}
 	if !slices.Contains(names, "export") {
 		t.Errorf("tools = %v, want export, which the conversation's tier tag allows", names)
+	}
+}
+
+func TestMCPTaskElicitationPassesSlackPresentation(t *testing.T) {
+	const slack = `{"type":"slack_block_kit","content":{"open":{"surface":"message",
+		"blocks":[{"type":"section","text":{"type":"mrkdwn","text":"Ship it?"}}],
+		"outputs":{"yes":{"confirmed":true}}}}}`
+	const a2ui = `{"type":"a2ui","content":{"catalogId":"cat","open":{"components":[{"id":"root","component":"Text","text":"hi"}]}}}`
+	task := taskOutput(t, `{"input":{"question":"Ship it?"},"task_type":"confirmation",
+		"output_schema":{"type":"object","properties":{"confirmed":{"type":"boolean"}},"required":["confirmed"]},
+		"presentations":[`+a2ui+`,`+slack+`]}`)
+	elicitation, ok := mcpTaskElicitation(task)
+	if !ok {
+		t.Fatal("no elicitation")
+	}
+	list, ok := elicitation.Meta[mcpMetaPresentations].([]any)
+	if !ok || len(list) != 2 {
+		t.Fatalf("presentations = %v", elicitation.Meta[mcpMetaPresentations])
+	}
+	got, err := json.Marshal(list[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotValue, wantValue any
+	if err := json.Unmarshal(got, &gotValue); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(slack), &wantValue); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotValue, wantValue) {
+		t.Errorf("got  %s\nwant %s", got, slack)
 	}
 }

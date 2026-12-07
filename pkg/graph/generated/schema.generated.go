@@ -24896,7 +24896,20 @@ func (ec *executionContext) _Mutation_createClientTaskDefinition(ctx context.Con
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().CreateClientTaskDefinition(ctx, fc.Args["input"].(model.NewClientTaskDefinition))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.TaskDefinition
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.TaskDefinition) graphql.Marshaler {
 			return ec.marshalNClientTaskDefinition2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐTaskDefinition(ctx, selections, v)
 		},
@@ -24940,7 +24953,20 @@ func (ec *executionContext) _Mutation_updateClientTaskDefinition(ctx context.Con
 			fc := graphql.GetFieldContext(ctx)
 			return ec.Resolvers.Mutation().UpdateClientTaskDefinition(ctx, fc.Args["clientTaskDefinitionID"].(common.EntityID[configuration.TaskDefinition]), fc.Args["input"].(model.UpdateClientTaskDefinition))
 		},
-		nil,
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				if ec.Directives.PreparedOperation == nil {
+					var zeroVal *configuration.TaskDefinition
+					return zeroVal, errors.New("directive preparedOperation is not implemented")
+				}
+				return ec.Directives.PreparedOperation(ctx, nil, directive0)
+			}
+
+			next = directive1
+			return next
+		},
 		func(ctx context.Context, selections ast.SelectionSet, v *configuration.TaskDefinition) graphql.Marshaler {
 			return ec.marshalNClientTaskDefinition2ᚖgithubᚗcomᚋpartiteᚑaiᚋmeshᚋpkgᚋdatastoreᚋconfigurationᚐTaskDefinition(ctx, selections, v)
 		},
@@ -40883,7 +40909,11 @@ func (ec *executionContext) unmarshalInputNewClientTaskDefinition(ctx context.Co
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "uiForms", "overwriteExisting"}
+	if _, present := asMap["checkWithSlack"]; !present {
+		asMap["checkWithSlack"] = false
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "uiForms", "overwriteExisting", "checkWithSlack"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -40932,6 +40962,13 @@ func (ec *executionContext) unmarshalInputNewClientTaskDefinition(ctx context.Co
 				return it, err
 			}
 			it.OverwriteExisting = graphql.OmittableOf(data)
+		case "checkWithSlack":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("checkWithSlack"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CheckWithSlack = data
 		}
 	}
 	return it, nil
@@ -42951,7 +42988,11 @@ func (ec *executionContext) unmarshalInputUpdateClientTaskDefinition(ctx context
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "uiForms"}
+	if _, present := asMap["checkWithSlack"]; !present {
+		asMap["checkWithSlack"] = false
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "inputMessageType", "outputMessageType", "uiForms", "checkWithSlack"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -42993,6 +43034,13 @@ func (ec *executionContext) unmarshalInputUpdateClientTaskDefinition(ctx context
 				return it, err
 			}
 			it.UIForms = graphql.OmittableOf(data)
+		case "checkWithSlack":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("checkWithSlack"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CheckWithSlack = data
 		}
 	}
 	return it, nil

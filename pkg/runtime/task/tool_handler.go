@@ -56,7 +56,7 @@ func (h ToolHandler) PrepareToolRequest(ctx context.Context, req *externaltool.C
 		).WithUserMessage(fmt.Sprintf("unknown task type %q", taskType))
 	}
 
-	presentations, err := Presentations(def.UIForms, req.Input)
+	presentations, err := Presentations(def.UIForms, req.Input, def.OutputType)
 	if inputErr, ok := errors.AsT[*UIFormInputError](err); ok {
 		return nil, errors.Enhanced(
 			fmt.Errorf("task type %q: %w", taskType, err),

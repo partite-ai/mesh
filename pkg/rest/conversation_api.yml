@@ -972,10 +972,84 @@ components:
       description: One way a client can present a task to the user. `type` says what `content` holds.
       oneOf:
         - $ref: "#/components/schemas/A2UIPresentation"
+        - $ref: "#/components/schemas/SlackBlockKitPresentation"
       discriminator:
         propertyName: type
         mapping:
           a2ui: "#/components/schemas/A2UIPresentation"
+          slack_block_kit: "#/components/schemas/SlackBlockKitPresentation"
+    SlackBlockKitPresentation:
+      description: Slack Block Kit blocks for the task while it is open, with the values from the task input written in.
+      type: object
+      required: [type, content]
+      properties:
+        type:
+          const: slack_block_kit
+        content:
+          $ref: "#/components/schemas/SlackBlockKitForm"
+    SlackBlockKitForm:
+      type: object
+      required: [open]
+      properties:
+        open:
+          $ref: "#/components/schemas/SlackBlockKitOpen"
+    SlackBlockKitOpen:
+      description: >
+        The form while the task is open. The `surface` selects a message or a modal.
+        In an output, an object with the one key `$action_id` is a reference. The client
+        replaces it with the value the user gave in the element with that `action_id`.
+      oneOf:
+        - $ref: "#/components/schemas/SlackBlockKitMessage"
+        - $ref: "#/components/schemas/SlackBlockKitModal"
+      discriminator:
+        propertyName: surface
+        mapping:
+          message: "#/components/schemas/SlackBlockKitMessage"
+          modal: "#/components/schemas/SlackBlockKitModal"
+    SlackBlockKitMessage:
+      type: object
+      additionalProperties: false
+      required: [surface, blocks, outputs]
+      properties:
+        surface:
+          const: message
+        blocks:
+          $ref: "#/components/schemas/SlackBlockKitBlocks"
+        outputs:
+          description: The task output for each element that completes the task, by `action_id`.
+          type: object
+          minProperties: 1
+          additionalProperties:
+            type: object
+            additionalProperties: true
+    SlackBlockKitModal:
+      type: object
+      additionalProperties: false
+      required: [surface, blocks, title, submit]
+      properties:
+        surface:
+          const: modal
+        blocks:
+          $ref: "#/components/schemas/SlackBlockKitBlocks"
+        title:
+          type: string
+          minLength: 1
+        submit:
+          type: object
+          required: [text, output]
+          properties:
+            text:
+              type: string
+              minLength: 1
+            output:
+              type: object
+              additionalProperties: true
+    SlackBlockKitBlocks:
+      description: Block Kit blocks with the overlay values applied.
+      type: array
+      items:
+        type: object
+        additionalProperties: true
     A2UIPresentation:
       description: An A2UI v0.9 surface for each state of the task.
       type: object

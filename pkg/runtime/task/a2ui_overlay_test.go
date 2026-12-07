@@ -160,7 +160,7 @@ func presentationComponents(t *testing.T, form string, input string) (open []str
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: form}}, v)
+	list, err := Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: form}}, v, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestPresentationsCheckOverlaidComponents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: form}}, v)
+	_, err = Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: form}}, v, nil)
 	var inputErr *UIFormInputError
 	if !errors.As(err, &inputErr) {
 		t.Fatalf("error = %v, want a UIFormInputError", err)

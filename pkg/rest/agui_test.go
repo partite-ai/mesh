@@ -360,3 +360,33 @@ func TestAGUIThreadIDIsCheckedAsAnExternalID(t *testing.T) {
 		}
 	}
 }
+
+// slackPresentation is a slack_block_kit presentation as mesh sends it.
+const slackPresentation = `{"type":"slack_block_kit","content":{"open":{"surface":"message",
+	"blocks":[{"type":"section","text":{"type":"mrkdwn","text":"Ship it?"}}],
+	"outputs":{"yes":{"confirmed":true}}}}}`
+
+func TestAGUITaskEventsSlackOnly(t *testing.T) {
+	task := taskOutput(t, `{"input":{"question":"Ship it?"},"task_type":"confirmation",
+		"output_schema":{"type":"object","properties":{"confirmed":{"type":"boolean"}},"required":["confirmed"]},
+		"presentations":[`+slackPresentation+`]}`)
+	events := aguiTaskEvents("thread", "run", task)
+	if len(events) != 1 || events[0]["type"] != "RUN_FINISHED" {
+		t.Fatalf("events = %v", events)
+	}
+	outcome, ok := events[0]["outcome"].(map[string]any)
+	if !ok || outcome["type"] != "interrupt" {
+		t.Fatalf("a task with only a Slack form ends with an interrupt: %v", events[0])
+	}
+}
+
+func TestAGUITaskEventsA2UIWithSlack(t *testing.T) {
+	const a2ui = `{"type":"a2ui","content":{"catalogId":"cat","open":{"components":[{"id":"root","component":"Text","text":"hi"}]}}}`
+	const rest = `"input":{"question":"Ship it?"},"task_type":"confirmation","output_schema":{"type":"object"},"presentations":[`
+	plain := taskOutput(t, `{`+rest+a2ui+`]}`)
+	both := taskOutput(t, `{`+rest+slackPresentation+`,`+a2ui+`]}`)
+	want := eventJSON(t, aguiTaskEvents("thread", "run", plain))
+	if got := eventJSON(t, aguiTaskEvents("thread", "run", both)); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}

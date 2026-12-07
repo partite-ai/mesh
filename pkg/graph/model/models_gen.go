@@ -1632,6 +1632,10 @@ type NewClientTaskDefinition struct {
 	// name. Lets the same configuration be applied to a database that already has
 	// the definition, such as one seeded with the built-in tasks.
 	OverwriteExisting graphql.Omittable[*bool] `json:"overwriteExisting,omitempty"`
+	// Check the blocks of a SLACK_BLOCK_KIT form with Slack before the write, and
+	// refuse blocks that Slack rejects. Off by default. If Slack does not answer,
+	// or answers with an error that is not about the blocks, the form is saved.
+	CheckWithSlack bool `json:"checkWithSlack"`
 }
 
 type NewEmbeddingProfile struct {
@@ -2349,6 +2353,10 @@ type UpdateClientTaskDefinition struct {
 	OutputMessageType graphql.Omittable[*serializable.TMap] `json:"outputMessageType,omitempty"`
 	// Replaces all of the task's UI forms when given.
 	UIForms graphql.Omittable[[]*ClientTaskUIFormInput] `json:"uiForms,omitempty"`
+	// Check the blocks of a SLACK_BLOCK_KIT form with Slack before the write, and
+	// refuse blocks that Slack rejects. Off by default. If Slack does not answer,
+	// or answers with an error that is not about the blocks, the form is saved.
+	CheckWithSlack bool `json:"checkWithSlack"`
 }
 
 type UpdateEmbeddingProfile struct {
@@ -3369,15 +3377,76 @@ const (
 	// the task starts, the components overlays set are checked against the catalog
 	// again, and the task fails with an error to the agent if one does not fit.
 	ClientTaskUIFormTypeA2ui ClientTaskUIFormType = "A2UI"
+	// Slack Block Kit blocks for the task while it is open. The definition is JSON:
+	// {"open": {"surface": "message", "blocks": [...], "overlays": {...},
+	// "outputs": {...}}}. open is the only state. Its keys are surface, "message"
+	// or "modal"; blocks, a list of Block Kit blocks that is not empty; overlays,
+	// which is optional; outputs, for a message only; and title and submit, for a
+	// modal only. A message form requires outputs, with a minimum of one entry. A
+	// modal form requires title, and submit with text and output. The blocks must
+	// be valid Block Kit as written. If Slack does not accept an empty value,
+	// write a placeholder that an overlay replaces.
+	//
+	// A message form shows as a message, with at most 50 blocks and no file_input
+	// or rich_text_input element. Its outputs map the action_id of an element
+	// that is not in an input block, such as a button, to the output that the
+	// element completes the task with. A modal form shows as a modal, with at
+	// most 100 blocks and no table, data_table, data_visualization or markdown
+	// block. Its title is the title of the modal. Its submit is {"text": "Send",
+	// "output": {...}}: the label of the submit button, and the output. Only the
+	// submit completes the task.
+	//
+	// Each output must match the task's output schema. Each property of an output
+	// is a literal JSON value, a reference, or an expression. A reference,
+	// {"$action_id": "note"}, gets the value that the user gave in the element
+	// with that action_id. An expression, {"$cel": "input.order_id"}, is a CEL
+	// expression that sees the task input as input. mesh evaluates it when the
+	// task starts, and the client gets the result. The result must not be or hold
+	// a reference or an expression. A reference or an expression is permitted
+	// only as the value of a top-level property.
+	//
+	// A reference can name an element of these types. Each gives one kind of
+	// value. plain_text_input, email_text_input and url_text_input give the text,
+	// a string. number_input gives a number. static_select, external_select and
+	// radio_buttons give the value of the selected option, a string.
+	// users_select, conversations_select and channels_select give a Slack ID, a
+	// string. multi_static_select, multi_external_select and checkboxes give the
+	// value of each selected option, a list of strings. multi_users_select,
+	// multi_conversations_select and multi_channels_select give the Slack IDs, a
+	// list of strings. datepicker gives a string, YYYY-MM-DD. timepicker gives a
+	// string, HH:mm. datetimepicker gives a number, Unix seconds. The kind of the
+	// element must be the kind of the property.
+	//
+	// Overlays set values of the blocks from the task input when the task starts,
+	// so the blocks stay plain Block Kit: {"overlays": {"summary": {"/text/text":
+	// "input.summary"}}}. Overlays are keyed by block_id, then by a JSON pointer
+	// into the block, and each value is a CEL expression that sees the task input
+	// as input. It is checked against the input schema when the form is saved. An
+	// expression whose value is an empty optional, such as input.?subtitle,
+	// removes the value at its pointer. An overlay cannot replace an element
+	// (an object with an action_id) or any value that contains one. It cannot
+	// set an element's type or action_id. It can set a button's label or a
+	// select menu's options.
+	// The client gets the blocks with the overlays applied, and no overlays. When
+	// the task starts, the task call fails with an error to the agent if an
+	// overlay or an expression fails.
+	//
+	// mesh does not escape the text that an overlay or an expression writes, and
+	// does not check a URL. Text from the agent can hold a mention, such as
+	// <!channel>, or a link. The client that shows the blocks is responsible for
+	// it. mesh does not send the blocks to Slack unless the mutation sets
+	// checkWithSlack.
+	ClientTaskUIFormTypeSLACkBlockKit ClientTaskUIFormType = "SLACK_BLOCK_KIT"
 )
 
 var AllClientTaskUIFormType = []ClientTaskUIFormType{
 	ClientTaskUIFormTypeA2ui,
+	ClientTaskUIFormTypeSLACkBlockKit,
 }
 
 func (e ClientTaskUIFormType) IsValid() bool {
 	switch e {
-	case ClientTaskUIFormTypeA2ui:
+	case ClientTaskUIFormTypeA2ui, ClientTaskUIFormTypeSLACkBlockKit:
 		return true
 	}
 	return false

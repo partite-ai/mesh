@@ -26,6 +26,8 @@ type preparedMutationOperations interface {
 	prepareUploadParticleArtifact(ctx context.Context, bytes *graphql.Upload, upload *string) (uploadParticleArtifactPrepared, error)
 	prepareCreateInstalledParticle(ctx context.Context, input model.CreateInstalledParticleInput) (createInstalledParticlePrepared, error)
 	prepareUpdateInstalledParticle(ctx context.Context, input model.UpdateInstalledParticleInput) (updateInstalledParticlePrepared, error)
+	prepareCreateClientTaskDefinition(ctx context.Context, input model.NewClientTaskDefinition) (createClientTaskDefinitionPrepared, error)
+	prepareUpdateClientTaskDefinition(ctx context.Context, clientTaskDefinitionID common.EntityID[configuration.TaskDefinition], input model.UpdateClientTaskDefinition) (updateClientTaskDefinitionPrepared, error)
 	prepareCreateEmbeddingProfile(ctx context.Context, providerID common.EntityID[configuration.ModelProvider], input model.NewEmbeddingProfile) (createEmbeddingProfilePrepared, error)
 	prepareUpdateEmbeddingProfile(ctx context.Context, id common.EntityID[configuration.EmbeddingProfile], input model.UpdateEmbeddingProfile) (updateEmbeddingProfilePrepared, error)
 }
@@ -137,6 +139,24 @@ func (r *Resolver) PrepareOperation(ctx context.Context, fc *graphql.FieldContex
 		}
 		prepared, err := (&mutationResolver{r}).prepareUpdateInstalledParticle(ctx, input)
 		return prepared, true, err
+	case "Mutation.createClientTaskDefinition":
+		input, ok := fc.Args["input"].(model.NewClientTaskDefinition)
+		if !ok {
+			return nil, true, fmt.Errorf("argument %s of Mutation.createClientTaskDefinition is %T", "input", fc.Args["input"])
+		}
+		prepared, err := (&mutationResolver{r}).prepareCreateClientTaskDefinition(ctx, input)
+		return prepared, true, err
+	case "Mutation.updateClientTaskDefinition":
+		clientTaskDefinitionID, ok := fc.Args["clientTaskDefinitionID"].(common.EntityID[configuration.TaskDefinition])
+		if !ok {
+			return nil, true, fmt.Errorf("argument %s of Mutation.updateClientTaskDefinition is %T", "clientTaskDefinitionID", fc.Args["clientTaskDefinitionID"])
+		}
+		input, ok := fc.Args["input"].(model.UpdateClientTaskDefinition)
+		if !ok {
+			return nil, true, fmt.Errorf("argument %s of Mutation.updateClientTaskDefinition is %T", "input", fc.Args["input"])
+		}
+		prepared, err := (&mutationResolver{r}).prepareUpdateClientTaskDefinition(ctx, clientTaskDefinitionID, input)
+		return prepared, true, err
 	case "Mutation.createEmbeddingProfile":
 		providerID, ok := fc.Args["providerID"].(common.EntityID[configuration.ModelProvider])
 		if !ok {
@@ -227,6 +247,18 @@ func createInstalledParticlePreparedFrom(ctx context.Context) createInstalledPar
 // returned, in the context its resolver runs in.
 func updateInstalledParticlePreparedFrom(ctx context.Context) updateInstalledParticlePrepared {
 	return PreparedResult[updateInstalledParticlePrepared](ctx)
+}
+
+// createClientTaskDefinitionPreparedFrom returns what prepareCreateClientTaskDefinition
+// returned, in the context its resolver runs in.
+func createClientTaskDefinitionPreparedFrom(ctx context.Context) createClientTaskDefinitionPrepared {
+	return PreparedResult[createClientTaskDefinitionPrepared](ctx)
+}
+
+// updateClientTaskDefinitionPreparedFrom returns what prepareUpdateClientTaskDefinition
+// returned, in the context its resolver runs in.
+func updateClientTaskDefinitionPreparedFrom(ctx context.Context) updateClientTaskDefinitionPrepared {
+	return PreparedResult[updateClientTaskDefinitionPrepared](ctx)
 }
 
 // createEmbeddingProfilePreparedFrom returns what prepareCreateEmbeddingProfile

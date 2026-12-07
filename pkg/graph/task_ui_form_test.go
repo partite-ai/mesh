@@ -112,6 +112,34 @@ func TestTaskUIFormLifecycle(t *testing.T) {
 	}
 }
 
+func TestTaskSlackFormLifecycle(t *testing.T) {
+	r := taskTestResolver(t)
+
+	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+
+	created, err := r.Mutation().CreateClientTaskDefinition(ctx, model.NewClientTaskDefinition{
+		Name:              "confirm",
+		Description:       "Ask the user to confirm.",
+		InputMessageType:  confirmTaskInput,
+		OutputMessageType: confirmTaskOutput,
+		UIForms: graphql.OmittableOf([]*model.ClientTaskUIFormInput{
+			{Type: model.ClientTaskUIFormTypeA2ui, Definition: confirmTaskForm},
+			{Type: model.ClientTaskUIFormTypeSLACkBlockKit, Definition: confirmTaskSlackForm},
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms := taskUIFormsOf(ctx, t, r, created)
+	if len(forms) != 2 || forms[model.ClientTaskUIFormTypeA2ui] != confirmTaskForm || forms[model.ClientTaskUIFormTypeSLACkBlockKit] != confirmTaskSlackForm {
+		t.Errorf("forms of the created task = %v", forms)
+	}
+}
+
 func TestCreateTaskDefinitionRefusesAnInvalidForm(t *testing.T) {
 	r := taskTestResolver(t)
 	ctx, _, done, err := r.db.TransactionCtx(context.Background(), nil)

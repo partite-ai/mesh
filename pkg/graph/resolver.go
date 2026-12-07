@@ -119,6 +119,9 @@ type Resolver struct {
 	boundarySource                      *confruntime.BoundarySource
 	boundaryDefinitions                 *confruntime.BoundaryDefinitions
 	routeProvider                       *confruntime.RouteProvider
+	// slackBlocks checks the blocks of a slack_block_kit form with Slack, when
+	// a task definition mutation asks for it.
+	slackBlocks *slackBlocksChecker
 }
 
 func NewResolver(
@@ -262,5 +265,6 @@ func NewResolver(
 		workspaceRegistry:                               workspaceRegistry,
 		workspaceFileTransfers:                          workspaceFileTransfers,
 		memoryService:                                   memoryService,
+		slackBlocks:                                     &slackBlocksChecker{client: &http.Client{Timeout: slackCheckTimeout}, url: slackBlocksValidateURL},
 	}
 }

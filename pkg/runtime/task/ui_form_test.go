@@ -77,6 +77,8 @@ func TestValidateUIForms(t *testing.T) {
 		{"unknown type", []UIForm{{Type: "html", Definition: "<p>"}}, `unknown UI form type "html"`},
 		{"two of a type", []UIForm{{Type: UIFormTypeA2UI, Definition: confirmForm}, {Type: UIFormTypeA2UI, Definition: confirmForm}}, "more than one UI form"},
 		{"not JSON", []UIForm{{Type: UIFormTypeA2UI, Definition: "{"}}, "invalid a2ui definition"},
+		{"valid slack", []UIForm{{Type: UIFormTypeSlackBlockKit, Definition: slackFormForConfirm}}, ""},
+		{"both types", []UIForm{{Type: UIFormTypeA2UI, Definition: confirmForm}, {Type: UIFormTypeSlackBlockKit, Definition: slackFormForConfirm}}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -301,7 +303,7 @@ func TestParseA2UIFormCatalog(t *testing.T) {
 
 func TestPresentationsSendOnlyTheCatalogID(t *testing.T) {
 	form := `{"catalog": ` + fancyCatalog + `, "open": {"components": [{"id": "root", "component": "FancyConfirm"}]}}`
-	list, err := Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: form}}, nil)
+	list, err := Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: form}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +357,7 @@ func checkErr(t *testing.T, err error, want string) {
 }
 
 func TestPresentations(t *testing.T) {
-	list, err := Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: `{"open": {"components": [{"id": "root", "component": "Text", "text": "hi"}]}}`}}, nil)
+	list, err := Presentations([]UIForm{{Type: UIFormTypeA2UI, Definition: `{"open": {"components": [{"id": "root", "component": "Text", "text": "hi"}]}}`}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +370,7 @@ func TestPresentations(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}
 
-	empty, err := Presentations(nil, nil)
+	empty, err := Presentations(nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,10 +20,14 @@ const (
 	// UIFormTypeA2UI is an A2UI v0.9 surface. Its definition is an
 	// [A2UIForm] in JSON.
 	UIFormTypeA2UI UIFormType = "a2ui"
+
+	// UIFormTypeSlackBlockKit is a set of Slack Block Kit blocks. Its
+	// definition is a [SlackBlockKitForm] in JSON.
+	UIFormTypeSlackBlockKit UIFormType = "slack_block_kit"
 )
 
 // UIFormTypes are the UI form types a task definition can have.
-var UIFormTypes = []UIFormType{UIFormTypeA2UI}
+var UIFormTypes = []UIFormType{UIFormTypeA2UI, UIFormTypeSlackBlockKit}
 
 // UIForm is a UI a client can show to complete a task. Definition is its
 // source text, in the shape its type defines.
@@ -109,7 +113,9 @@ type a2uiPresentation struct {
 
 // UIFormInputError is an error of a task input that does not fit a UI form of
 // the task: an overlay fails on it, or makes a component the catalog does not
-// allow.
+// allow. For a slack_block_kit form, an overlay or an expression fails on it,
+// an overlay changes an element, or the result of an expression does not fit
+// the output.
 type UIFormInputError struct {
 	Err error
 }
@@ -123,8 +129,12 @@ func (e *UIFormInputError) Unwrap() error { return e.Err }
 // shape its type defines. For an a2ui form, that is
 // {catalogId, open, completed}, with the overlays applied to the components.
 // The components of a surface with overlays are checked against the catalog
-// again; one that does not fit it is a [UIFormInputError].
-func Presentations(forms []UIForm, input serializable.Value) (serializable.VList, error) {
+// again; one that does not fit it is a [UIFormInputError]. For a
+// slack_block_kit form, content is {open}, with the overlays applied to the
+// blocks and the expressions of the outputs evaluated. output is the output
+// type of the task. A nil output type skips the check of expression results
+// against the output type.
+func Presentations(forms []UIForm, input serializable.Value, output serializable.Type) (serializable.VList, error) {
 	presentations := make([]serializable.Value, 0, len(forms))
 	for _, form := range forms {
 		var content serializable.Value
@@ -161,6 +171,15 @@ func Presentations(forms []UIForm, input serializable.Value) (serializable.VList
 			if err != nil {
 				return nil, err
 			}
+		case UIFormTypeSlackBlockKit:
+			f, err := ParseSlackBlockKitForm(form.Definition)
+			if err != nil {
+				return nil, err
+			}
+			content, err = slackPresentation(f, input, output)
+			if err != nil {
+				return nil, err
+			}
 		default:
 			return nil, fmt.Errorf("unknown UI form type %q", form.Type)
 		}
@@ -194,6 +213,14 @@ func ValidateUIForms(forms []UIForm, input *serializable.TMap, output *serializa
 			}
 			if err := ValidateA2UIForm(f, input, output); err != nil {
 				return fmt.Errorf("a2ui form: %w", err)
+			}
+		case UIFormTypeSlackBlockKit:
+			f, err := ParseSlackBlockKitForm(form.Definition)
+			if err != nil {
+				return err
+			}
+			if err := ValidateSlackBlockKitForm(f, input, output); err != nil {
+				return fmt.Errorf("slack_block_kit form: %w", err)
 			}
 		}
 	}
