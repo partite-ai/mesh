@@ -206,8 +206,8 @@ github.com/partite-ai/modelg v0.0.0-20261203185915-dbdcfef0d93e h1:G36WLXQsekv8m
 github.com/partite-ai/modelg v0.0.0-20261203185915-dbdcfef0d93e/go.mod h1:aZaznFIqF9TUPLGx3+HAacFxGTw9Nlm8shAZnvD8VAE=
 github.com/partite-ai/optional v0.0.0-20261203184006-347a987001cb h1:q6mk2Cn8VRYVRQXLOjw+1N0HCqTtQSfQiyeBJ518s3I=
 github.com/partite-ai/optional v0.0.0-20261203184006-347a987001cb/go.mod h1:kzdzlKpoK3270uIXbyExLp+3yqanYYLXSN9FTQmbilY=
-github.com/partite-ai/particles v1.1.0 h1:dpBpZAOAQS5nZprZJwg+f74rXOZSTADVVmrbdN9/I4o=
-github.com/partite-ai/particles v1.1.0/go.mod h1:WZ4kltnnv0ip+JUbizLpEwMPNpTdZC7e32036It/TkM=
+github.com/partite-ai/particles v1.2.1 h1:MMPeCcQ4decPzsfESzlV2U5h/R04FohZObN8WR50Ce0=
+github.com/partite-ai/particles v1.2.1/go.mod h1:WZ4kltnnv0ip+JUbizLpEwMPNpTdZC7e32036It/TkM=
 github.com/partite-ai/watigo v0.0.0-20261213001109-571bd70e4fb7 h1:VBaxoF8CZ64x4kNhfQPZKZ9FOZUejMEitpWbsOKofvA=
 github.com/partite-ai/watigo v0.0.0-20261213001109-571bd70e4fb7/go.mod h1:YVgxtU1UZhF+y+m4S3h8RaE3+6D/VHb/bJRF+vMHMIQ=
 github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=

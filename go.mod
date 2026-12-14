@@ -30,7 +30,7 @@ require (
 	github.com/partite-ai/mnemonic v0.1.0
 	github.com/partite-ai/modelg v0.0.0-20261203185915-dbdcfef0d93e
 	github.com/partite-ai/optional v0.0.0-20261203184006-347a987001cb
-	github.com/partite-ai/particles v1.1.0
+	github.com/partite-ai/particles v1.2.1
 	github.com/partite-ai/watigo v0.0.0-20261213001109-571bd70e4fb7
 	github.com/pressly/goose/v3 v3.27.3
 	github.com/rs/cors v1.11.1
