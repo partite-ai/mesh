@@ -26,7 +26,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/runtime/eventhooks"
 	"github.com/partite-ai/mesh/pkg/runtime/mesh"
 	"github.com/partite-ai/mesh/pkg/webhook"
-	"github.com/partite-ai/wacogo"
+	"github.com/partite-ai/watigo"
 )
 
 type remoteConfigProvider struct {
@@ -71,7 +71,9 @@ func newRemoteConfigProvider(
 	blobCacheDir string,
 	blobCacheMaxSize int64,
 	db *tx.DB,
-	engine *wacogo.Engine,
+	particleEngine *watigo.Engine,
+	particleCacheDir string,
+	particleMemoryLimit uint64,
 	particleToolCallTimeout time.Duration,
 	webhookRuntime *webhook.Runtime,
 	webhookLimiter webhook.Limiter,
@@ -118,7 +120,9 @@ func newRemoteConfigProvider(
 
 	particleLoader := remoteruntime.NewRemoteParticleLoader(serverURL, apiToken, configCache, artifacts)
 	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
-		Engine:      engine,
+		Engine:      particleEngine,
+		CacheDir:    particleCacheDir,
+		MemoryLimit: particleMemoryLimit,
 		Credentials: credentials,
 		// Workspace configuration lives in the cloud; the data stays on
 		// this mesh.
@@ -246,5 +250,4 @@ func (p *remoteConfigProvider) RegisterConfigAPIs(mux *http.ServeMux, scopeCheck
 
 func (p *remoteConfigProvider) Close() {
 	p.memoryService.Close()
-	p.particleService.Close(context.Background())
 }

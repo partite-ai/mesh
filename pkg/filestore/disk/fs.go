@@ -104,13 +104,13 @@ func (d *storeDir) OpenAt(name string, flag int, perm fs.FileMode) (fs.File, err
 }
 
 // MkdirAt creates a single directory under this directory. Recursive
-// creation isn't a WASI concept and isn't what wacogo's mapping invokes.
+// creation isn't a WASI concept and isn't what watigo's mapping invokes.
 func (d *storeDir) MkdirAt(name string, perm fs.FileMode) error {
 	return d.root.Mkdir(name, perm)
 }
 
 // UnlinkAt removes an entry. Go's *os.Root.Remove handles both files
-// and empty directories, matching the WASI mapping wacogo expects.
+// and empty directories, matching the WASI mapping watigo expects.
 func (d *storeDir) UnlinkAt(name string) error {
 	fi, err := d.root.Stat(name)
 	if err != nil {
@@ -144,7 +144,7 @@ func (d *storeDir) StatAt(name string) (fs.FileInfo, error) {
 }
 
 // Compile-time assertion that *os.File satisfies the file-side optional
-// capabilities wacogo reaches for through type assertion.
+// capabilities watigo reaches for through type assertion.
 var (
 	_ io.Writer   = (*os.File)(nil)
 	_ io.WriterAt = (*os.File)(nil)

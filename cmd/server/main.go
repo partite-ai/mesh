@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/codingconcepts/env"
-	"github.com/tetratelabs/wazero"
 	"zombiezen.com/go/sqlite/sqlitex"
 
 	"github.com/partite-ai/mesh/pkg/accesspoint"
@@ -49,8 +48,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
 	"github.com/partite-ai/modelg"
-	prtruntime "github.com/partite-ai/particles/runtime"
-	"github.com/partite-ai/wacogo"
+	"github.com/partite-ai/watigo"
 
 	_ "modernc.org/sqlite" // Register the SQLite driver
 )
@@ -98,13 +96,7 @@ type config struct {
 	// instance's memory. A request that finds no room waits a moment, and is
 	// then answered 503.
 	WebhookHandlerMemoryBudgetMB int `env:"WEBHOOK_HANDLER_MEMORY_BUDGET_MB" default:"1024"`
-	// WebhookHandlerIdleInstances is how many JavaScript handler instances
-	// are kept warm for reuse.
-	WebhookHandlerIdleInstances int `env:"WEBHOOK_HANDLER_IDLE_INSTANCES" default:"4"`
-	// WebhookHandlerIdleTimeout is how long an unused JavaScript handler
-	// instance is kept.
-	WebhookHandlerIdleTimeout time.Duration `env:"WEBHOOK_HANDLER_IDLE_TIMEOUT" default:"1m"`
-	McpQueueDBPoolSize        int           `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
+	McpQueueDBPoolSize           int `env:"MCP_QUEUE_DB_POOL_SIZE" default:"10"`
 	// CloudConfigCacheTTL is how long a mesh with cloud config uses what the
 	// cloud sent for its configuration before asking again. A change made in
 	// the cloud reaches the mesh within about this long. Credentials are never
@@ -339,14 +331,6 @@ func run(ctx context.Context) error {
 		embedWorkers:       conf.MemoryEmbedWorkers,
 	}
 
-	// The wacogo engine compiles the embedded runtime WASM once; the
-	// configuration provider's particle service runs every tool dispatch on it.
-	// Per-host wasm policy: cap each particle's linear memory and enable
-	// hard CPU interruption so a tight wasm loop respects the per-call
-	// context deadline (set in the executor). Without CloseOnContextDone,
-	// wazero only checks for cancellation at host-call boundaries — a
-	// pure-compute runaway never yields. The per-instruction overhead it
-	// adds is the cost of trusting untrusted bundles.
 	var filestoreBackend filestore.Backend
 	if conf.FilestoreRootDir != "" {
 		fb, err := filestoredisk.New(conf.FilestoreRootDir)
@@ -357,54 +341,36 @@ func run(ctx context.Context) error {
 		filestoreBackend = fb
 	}
 
-	wasmOpts := prtruntime.WasmOptions{}
-	if conf.ParticleMemoryLimitMB > 0 {
-		const bytesPerPage = 64 * 1024
-		pages := uint32((conf.ParticleMemoryLimitMB * 1024 * 1024) / bytesPerPage)
-		wasmOpts.MemoryLimitPages = pages
-	}
-	if conf.ParticleToolCallTimeout > 0 {
-		wasmOpts.CloseOnContextDone = true
-	}
-
 	// Compiled wasm is kept on disk, so a restart doesn't compile every module
-	// again. A cache holds one engine, made with the features of the first
-	// runtime to use it, so particles and webhook handlers, which enable
-	// different features, each have their own. A cache whose directory can't
-	// be used keeps compiled code in memory instead.
+	// again. Particles and webhook handlers run on different engines, so each
+	// has its own directory. If a directory can't be used, code is compiled
+	// again in each process.
 	wasmCacheDir := conf.WasmCompilationCacheDir
 	if wasmCacheDir == "" {
 		if wasmCacheDir, err = defaultDataDir("wasm"); err != nil {
 			return err
 		}
 	}
-	openCompilationCache := func(name string) wazero.CompilationCache {
-		dir := filepath.Join(wasmCacheDir, name)
-		cache, err := wazero.NewCompilationCacheWithDir(dir)
-		if err != nil {
-			log.Warn(ctx, "wasm compilation cache directory unavailable; keeping compiled code in memory", "dir", dir, "error", err)
-			return wazero.NewCompilationCache()
-		}
-		return cache
+	// The configuration provider's particle service runs every tool dispatch
+	// on this engine. Each particle's linear memory is capped, and a call's
+	// context deadline (set in the executor) stops even a tight wasm loop.
+	// The engines and the code compiled with them are not closed at exit:
+	// calls may still be running, and closing an engine under a running call
+	// can crash the process.
+	particleEngine, err := watigo.NewEngine()
+	if err != nil {
+		return fmt.Errorf("particle engine: %w", err)
 	}
-	particleCompilationCache := openCompilationCache("particles")
-	defer particleCompilationCache.Close(ctx)
-	webhookCompilationCache := openCompilationCache("webhooks")
-	defer webhookCompilationCache.Close(ctx)
-
-	wacogoEngine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(prtruntime.NewWasmConfig(wasmOpts).WithCompilationCache(particleCompilationCache)))
-	defer wacogoEngine.Close(ctx)
+	particleCacheDir := filepath.Join(wasmCacheDir, "particles")
+	particleMemoryLimit := uint64(conf.ParticleMemoryLimitMB) << 20
 
 	webhookRuntime, err := webhook.NewRuntime(ctx, webhook.RuntimeOptions{
-		CallTimeout:               conf.WebhookHandlerCallTimeout,
-		IdleScriptInstances:       conf.WebhookHandlerIdleInstances,
-		IdleScriptInstanceTimeout: conf.WebhookHandlerIdleTimeout,
-		CompilationCache:          webhookCompilationCache,
+		CallTimeout:         conf.WebhookHandlerCallTimeout,
+		CompilationCacheDir: filepath.Join(wasmCacheDir, "webhooks"),
 	})
 	if err != nil {
 		return fmt.Errorf("webhook runtime: %w", err)
 	}
-	defer webhookRuntime.Close(ctx)
 	webhookLimiter := webhook.NewMemoryBudget(conf.WebhookHandlerMemoryBudgetMB)
 
 	workspaceReg := workspace.NewRegistry(
@@ -440,11 +406,11 @@ func run(ctx context.Context) error {
 	var configProvider configProvider
 	if conf.ConfigurationMode == "local" {
 		configProvider, err = newLocalConfigProvider(ctx, conf.DBUrl, txDB, conf.CredentialsDBUrl, conf.CredentialKeyProvider,
-			wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, workspaceReg, filestoreBackend,
+			particleEngine, particleCacheDir, particleMemoryLimit, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, workspaceReg, filestoreBackend,
 			conf.DownloadLinkTTL, memorySettings, blobBackend, transfers)
 	} else {
 		configProvider, err = newRemoteConfigProvider(ctx, conf.CloudBaseUrl, conf.CloudApiToken,
-			conf.ParticleBlobCacheDir, conf.ParticleBlobCacheMaxMiB<<20, txDB, wacogoEngine, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, filestoreBackend,
+			conf.ParticleBlobCacheDir, conf.ParticleBlobCacheMaxMiB<<20, txDB, particleEngine, particleCacheDir, particleMemoryLimit, conf.ParticleToolCallTimeout, webhookRuntime, webhookLimiter, filestoreBackend,
 			memorySettings, conf.CloudConfigCacheTTL, conf.CloudConfigStaleWhileRevalidate, conf.CloudConfigCacheDir)
 	}
 	if err != nil {

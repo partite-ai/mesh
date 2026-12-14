@@ -52,20 +52,20 @@ func TestVerifySignature(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ok, err := req.VerifySignature(ctx, tt.algorithm, tt.publicKey, signedData, tt.signature)
+			ok, err := req.verifySignature(ctx, tt.algorithm, tt.publicKey, signedData, tt.signature)
 			if err != nil || !ok {
 				t.Fatalf("valid signature: ok = %v, err = %v", ok, err)
 			}
 			tampered := append([]byte{}, tt.signature...)
 			tampered[len(tampered)-1] ^= 1
-			ok, err = req.VerifySignature(ctx, tt.algorithm, tt.publicKey, signedData, tampered)
+			ok, err = req.verifySignature(ctx, tt.algorithm, tt.publicKey, signedData, tampered)
 			if err != nil || ok {
 				t.Fatalf("tampered signature: ok = %v, err = %v", ok, err)
 			}
 		})
 	}
 
-	if _, err := req.VerifySignature(ctx, types.SignatureAlgorithmRsaPkcs1Sha256, ecDER, signedData, pkcs1Signature); err == nil {
+	if _, err := req.verifySignature(ctx, types.SignatureAlgorithmRsaPkcs1Sha256, ecDER, signedData, pkcs1Signature); err == nil {
 		t.Error("an ecdsa key was accepted for an rsa signature")
 	}
 }
@@ -87,7 +87,7 @@ func TestVerifySignatureRefusesALargeRSAKey(t *testing.T) {
 		pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: must(x509.MarshalPKIXPublicKey(key))}),
 	} {
 		for _, algorithm := range []types.SignatureAlgorithm{types.SignatureAlgorithmRsaPkcs1Sha256, types.SignatureAlgorithmRsaPssSha256} {
-			ok, err := req.VerifySignature(context.Background(), algorithm, publicKey, []types.SignedSegment{types.SignedSegmentBody{}}, signature)
+			ok, err := req.verifySignature(context.Background(), algorithm, publicKey, []types.SignedSegment{types.SignedSegmentBody{}}, signature)
 			if ok || err == nil || !strings.Contains(err.Error(), "larger than 8192 bits") {
 				t.Errorf("algorithm %d: ok = %v, err = %v; want the key refused", algorithm, ok, err)
 			}
@@ -105,12 +105,12 @@ func TestEd25519SignedDataIsLimited(t *testing.T) {
 
 	prefix := []byte("1700000000.")
 	signature := ed25519.Sign(edPrivate, append(prefix, req.body...))
-	ok, err := req.VerifySignature(ctx, types.SignatureAlgorithmEd25519, edPublic, []types.SignedSegment{types.SignedSegmentBytes{Value: prefix}, body}, signature)
+	ok, err := req.verifySignature(ctx, types.SignatureAlgorithmEd25519, edPublic, []types.SignedSegment{types.SignedSegmentBytes{Value: prefix}, body}, signature)
 	if !ok || err != nil {
 		t.Errorf("prefix and body: ok = %v, err = %v; want verified", ok, err)
 	}
 
-	ok, err = req.VerifySignature(ctx, types.SignatureAlgorithmEd25519, edPublic, []types.SignedSegment{body, body, body}, signature)
+	ok, err = req.verifySignature(ctx, types.SignatureAlgorithmEd25519, edPublic, []types.SignedSegment{body, body, body}, signature)
 	if ok || err == nil || !strings.Contains(err.Error(), "signed data is larger than") {
 		t.Errorf("body three times: ok = %v, err = %v; want refused", ok, err)
 	}
@@ -126,7 +126,7 @@ func TestHashedSignedDataIsNotLimited(t *testing.T) {
 
 	mac := hmac.New(sha256.New, []byte("key"))
 	mac.Write(message)
-	ok, err := req.VerifyHmac(ctx, types.HmacAlgorithmSha256, []byte("key"), thrice, mac.Sum(nil))
+	ok, err := req.verifyHmac(ctx, types.HmacAlgorithmSha256, []byte("key"), thrice, mac.Sum(nil))
 	if !ok || err != nil {
 		t.Errorf("hmac: ok = %v, err = %v; want verified", ok, err)
 	}
@@ -134,7 +134,7 @@ func TestHashedSignedDataIsNotLimited(t *testing.T) {
 	ecPrivate, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	digest := sha256.Sum256(message)
 	signature, _ := ecdsa.SignASN1(rand.Reader, ecPrivate, digest[:])
-	ok, err = req.VerifySignature(ctx, types.SignatureAlgorithmEcdsaP256Sha256, must(x509.MarshalPKIXPublicKey(&ecPrivate.PublicKey)), thrice, signature)
+	ok, err = req.verifySignature(ctx, types.SignatureAlgorithmEcdsaP256Sha256, must(x509.MarshalPKIXPublicKey(&ecPrivate.PublicKey)), thrice, signature)
 	if !ok || err != nil {
 		t.Errorf("ecdsa: ok = %v, err = %v; want verified", ok, err)
 	}
@@ -148,10 +148,10 @@ func TestHashingStopsWhenTheCallEnds(t *testing.T) {
 	signedData := []types.SignedSegment{types.SignedSegmentBody{}}
 	ecPrivate, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 
-	if _, err := req.VerifyHmac(ctx, types.HmacAlgorithmSha256, []byte("key"), signedData, nil); !errors.Is(err, context.Canceled) {
+	if _, err := req.verifyHmac(ctx, types.HmacAlgorithmSha256, []byte("key"), signedData, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("hmac: err = %v, want context.Canceled", err)
 	}
-	if _, err := req.VerifySignature(ctx, types.SignatureAlgorithmEcdsaP256Sha256, must(x509.MarshalPKIXPublicKey(&ecPrivate.PublicKey)), signedData, nil); !errors.Is(err, context.Canceled) {
+	if _, err := req.verifySignature(ctx, types.SignatureAlgorithmEcdsaP256Sha256, must(x509.MarshalPKIXPublicKey(&ecPrivate.PublicKey)), signedData, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("ecdsa: err = %v, want context.Canceled", err)
 	}
 }

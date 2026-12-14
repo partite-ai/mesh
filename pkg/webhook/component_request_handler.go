@@ -52,7 +52,7 @@ func (rh *ComponentRequestHandler) HandleRequest(w http.ResponseWriter, request 
 		body:   body,
 	}
 
-	release, err := rh.limiter.Acquire(ctx, rh.runtime.js.instanceBytes())
+	release, err := rh.limiter.Acquire(ctx, handlerMemoryBytes)
 	if err != nil {
 		writeLimited(w, err)
 		return
@@ -204,31 +204,27 @@ func (rh *ComponentRequestHandler) run(ctx context.Context, req *requestResource
 	if rh.code.Type != configuration.WebhookHandlerTypeJavaScript {
 		return nil, "", fmt.Errorf("unsupported webhook handler type: %s", rh.code.Type)
 	}
-	// The time limit starts once there is an instance, so the first call
-	// does not pay for compiling the runtime.
-	sr := rh.runtime.js
-	inst, err := sr.acquire(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	ctx, cancel := rh.runtime.withCallTimeout(ctx)
-	defer cancel()
-
 	output := &limitedBuffer{limit: maxHandlerOutputBytes}
 	defer func() {
 		if output.Len() > 0 {
 			log.Info(ctx, "webhook handler output", "output", output.String())
 		}
 	}()
-	inst.output.set(output)
+	// The time limit starts once there is an instance, so the first call
+	// does not pay for compiling the runtime.
+	inst, err := rh.runtime.js.newInstance(ctx, output)
+	if err != nil {
+		return nil, "", err
+	}
+	defer inst.close()
+	ctx, cancel := rh.runtime.withCallTimeout(ctx)
+	defer cancel()
 
 	script, err := rh.runtime.script(ctx, rh.code)
 	if err != nil {
-		sr.release(ctx, inst, true)
 		return nil, "", err
 	}
 	rejection, err := rh.runScript(ctx, inst, script, req)
-	sr.release(ctx, inst, err == nil || errors.Is(err, errScriptRejected) || errors.Is(err, errHandlerFailed))
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("the handler ran past its time limit of %s: %w", rh.runtime.callTimeout, err)
 	}
@@ -239,32 +235,19 @@ func (rh *ComponentRequestHandler) runScript(ctx context.Context, inst *scriptIn
 	if err := inst.loadScript(ctx, script); err != nil {
 		return nil, err
 	}
-	return rh.handle(ctx, inst.handlerInstance, req)
-}
-
-// errHandlerFailed is returned when a handler reported that it failed, as
-// opposed to trapping. The instance is still usable.
-var errHandlerFailed = errors.New("webhook handler failed")
-
-func (rh *ComponentRequestHandler) handle(ctx context.Context, hi *handlerInstance, req *requestResource) (*handler.Rejection, error) {
-	result, err := hi.handler.Handle(ctx,
-		types.NewRequestHandleIn(hi.typesInst, req),
-		types.NewConfigHandleIn(hi.typesInst, &configResource{values: rh.code.Config, secrets: rh.code.Secrets}),
+	err := inst.handler.Handle(ctx,
+		types.NewRequest(req),
+		types.NewConfig(&configResource{values: rh.code.Config, secrets: rh.code.Secrets}),
 	)
-	if err != nil {
-		return nil, err
-	}
-	failure, ok := result.(handler.Result_HandleErrorErr)
-	if !ok {
+	switch handleErr := err.(type) {
+	case nil:
 		return nil, nil
-	}
-	switch handleErr := failure.Value.(type) {
 	case handler.HandleErrorRejected:
 		return &handleErr.Value, nil
 	case handler.HandleErrorFailed:
-		return nil, fmt.Errorf("%w: %s", errHandlerFailed, truncateText(handleErr.Value, maxHandlerOutputBytes))
+		return nil, fmt.Errorf("webhook handler failed: %s", truncateText(handleErr.Value, maxHandlerOutputBytes))
 	default:
-		return nil, fmt.Errorf("unknown webhook handler error %T", handleErr)
+		return nil, err
 	}
 }
 

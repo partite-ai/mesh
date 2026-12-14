@@ -2,10 +2,9 @@
 // globals in prelude.js and the request, config and secrets objects in
 // request.rs.
 //
-// The host reuses an instance by copying its starting memory back after
-// each request, so the runtime must keep no state outside its memory. It is
-// built for wasm32-unknown-unknown and imports only the types interface:
-// console output, the clock and randomness all come from there.
+// The host runs each request in a new instance. The runtime is built for
+// wasm32-unknown-unknown and imports only the types interface: console
+// output, the clock and randomness all come from there.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,9 +21,11 @@ mod request;
 static ALLOCATOR: libc_alloc::LibcAlloc = libc_alloc::LibcAlloc;
 
 // The most stack QuickJS may use, of the 1 MB the module has. Past it a
-// script gets a RangeError. Without a limit it would run off the end of the
-// stack and trap.
-const MAX_STACK_BYTES: usize = 256 * 1024;
+// script gets a RangeError. QuickJS measures only this stack, not the host's
+// wasm stack, which is 512 KiB. The limit is low enough that recursion in a
+// script reaches it first. Each level of JSON.parse uses little of this stack
+// and much of the host's, so deeply nested JSON traps instead.
+const MAX_STACK_BYTES: usize = 128 * 1024;
 
 mod bindings {
     wit_bindgen::generate!({
@@ -39,10 +40,6 @@ use bindings::partite::webhook::types;
 
 // The name the handler script is loaded under. It shows in stack traces.
 const SCRIPT_MODULE_NAME: &str = "/handler.js";
-
-// Heap the snapshot reserves for handlers. Memory may not grow after the
-// host instantiates the runtime, so this is all the memory a handler gets.
-const HEAP_HEADROOM_BYTES: usize = 8 * 1024 * 1024;
 
 const PRELUDE: &str = include_str!("prelude.js");
 const BUFFER: &str = include_str!("../build/buffer.js");
@@ -73,8 +70,7 @@ pub extern "C" fn __rquickjs_host_now_us() -> f64 {
 }
 
 impl bindings::Guest for WebhookRuntime {
-    // Starts QuickJS and installs the globals, then allocates and frees the
-    // heap headroom so malloc owns that free space in the snapshot.
+    // Starts QuickJS and installs the globals.
     fn wizer_initialize() {
         std::panic::set_hook(Box::new(|info| {
             types::log(types::LogStream::Stderr, &format!("{info}\n"));
@@ -98,9 +94,6 @@ impl bindings::Guest for WebhookRuntime {
         STATE.with(|state| {
             *state.borrow_mut() = Some(State { _runtime: runtime, context, handle: None });
         });
-
-        let headroom: Vec<u8> = Vec::with_capacity(HEAP_HEADROOM_BYTES);
-        std::hint::black_box(&headroom);
     }
 }
 
@@ -126,8 +119,8 @@ impl script::Guest for WebhookRuntime {
     }
 
     // Declaring a module compiles it and resolves its imports, but runs none
-    // of it. The declared module stays in the context until the host resets
-    // the instance's memory.
+    // of it. The declared module stays in the context, which the host closes
+    // with the instance.
     fn check_script(source: String) -> Result<(), String> {
         with_state(|state| {
             state.context.with(|ctx| {

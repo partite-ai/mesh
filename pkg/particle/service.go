@@ -12,9 +12,8 @@ import (
 	"github.com/partite-ai/mesh/pkg/credential"
 	"github.com/partite-ai/mesh/pkg/log"
 	creds "github.com/partite-ai/particles/credentials"
-	kvpkg "github.com/partite-ai/particles/kv"
 	prt "github.com/partite-ai/particles/runtime"
-	"github.com/partite-ai/wacogo"
+	"github.com/partite-ai/watigo"
 )
 
 // A call's particle forwards at most maxParticleLogLines lines, or
@@ -91,15 +90,11 @@ func particleLogLevel(l prt.LogLevel) log.Level {
 // once in cmd/server; pass to the ToolExecutor, AgentToolsProvider, and the
 // GraphQL Resolver.
 //
-// The Runtime, credentials Manager, and kv Manager are expensive to construct
-// (they load and compile WASM components). The per-call *runtime.Particle
-// instantiation is cheap once these singletons exist. Per-install stores are
+// The Runtime compiles each language runtime once, on first use. The per-call
+// *runtime.Particle instantiation is cheap after that. Per-install stores are
 // produced on the fly by the factories.
 type Service struct {
-	rt      *prt.Runtime
-	credMgr *creds.Manager
-	kvMgr   *kvpkg.Manager
-	engine  *wacogo.Engine
+	rt *prt.Runtime
 
 	credentials             credential.Service
 	installedParticleMounts InstalledParticleMountsResolver
@@ -112,9 +107,18 @@ type Service struct {
 
 // ServiceConfig configures Service construction.
 type ServiceConfig struct {
-	// Engine is the wacogo runtime used by particle. Required; the caller
+	// Engine compiles and runs the particles. Required; the caller
 	// retains ownership and is responsible for closing it.
-	Engine *wacogo.Engine
+	Engine *watigo.Engine
+
+	// CacheDir is the directory compiled particle code is kept in, so a
+	// restart doesn't compile the language runtimes again. Empty compiles
+	// in every process.
+	CacheDir string
+
+	// MemoryLimit caps each particle's linear memory, in bytes. Zero is
+	// watigo's default.
+	MemoryLimit uint64
 
 	// Credentials holds the particles' credentials. Required.
 	Credentials credential.Service
@@ -134,8 +138,8 @@ type ServiceConfig struct {
 	// ToolCallTimeout bounds the wasm-side wall-clock time of one tool
 	// dispatch. Passed to runtime.CallTool as runtime.WithCPUBudget; time
 	// spent inside host calls (HTTP, KV, OAuth refresh) is paused out.
-	// Combined with the engine's CloseOnContextDone, a runaway pure-wasm
-	// loop is terminated mid-instruction when the budget is exhausted.
+	// A runaway pure-wasm loop is stopped mid-instruction when the budget
+	// is exhausted.
 	//
 	// Zero disables metering.
 	ToolCallTimeout time.Duration
@@ -159,25 +163,13 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 		return nil, fmt.Errorf("particle: NewService: InstalledParticleMountsResolver is required")
 	}
 
-	credMgr, err := creds.NewManager(ctx, creds.ManagerConfig{
-		Engine:    cfg.Engine,
-		Refresher: &credentialRefresher{service: cfg.Credentials, anyInstall: true},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("particle: credentials manager: %w", err)
-	}
-
-	kvMgr, err := kvpkg.NewManager(ctx, kvpkg.ManagerConfig{
-		Engine: cfg.Engine,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("particle: kv manager: %w", err)
-	}
-
-	rt, err := prt.New(ctx, prt.Config{
-		Engine:      cfg.Engine,
-		Credentials: credMgr,
-		KV:          kvMgr,
+	rt, err := prt.New(prt.Config{
+		Engine:   cfg.Engine,
+		CacheDir: cfg.CacheDir,
+		Credentials: creds.NewManager(creds.ManagerConfig{
+			Refresher: &credentialRefresher{service: cfg.Credentials, anyInstall: true},
+		}),
+		MemoryLimit: cfg.MemoryLimit,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("particle: runtime: %w", err)
@@ -185,9 +177,6 @@ func NewService(ctx context.Context, cfg ServiceConfig) (*Service, error) {
 
 	return &Service{
 		rt:                      rt,
-		credMgr:                 credMgr,
-		kvMgr:                   kvMgr,
-		engine:                  cfg.Engine,
 		credentials:             cfg.Credentials,
 		installedParticleMounts: cfg.InstalledParticleMountsResolver,
 		loader:                  cfg.Loader,
@@ -203,14 +192,11 @@ func (s *Service) particleHTTPClient(policy *prt.HTTPPolicy) prt.HTTPDoer {
 	return &http.Client{Transport: s.transport, CheckRedirect: policy.CheckRedirect}
 }
 
-// Close releases the runtime and credentials manager. The Engine is not
+// Close releases the runtime. No call may be running. The Engine is not
 // closed here — the caller owns that singleton.
 func (s *Service) Close(ctx context.Context) error {
 	if s.rt != nil {
-		_ = s.rt.Close(ctx)
-	}
-	if s.credMgr != nil {
-		_ = s.credMgr.Close(ctx)
+		_ = s.rt.Close()
 	}
 	return nil
 }

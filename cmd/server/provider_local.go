@@ -46,7 +46,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/mesh/pkg/workspace/cleanup"
 	"github.com/partite-ai/mesh/pkg/workspace/filetransfer"
-	"github.com/partite-ai/wacogo"
+	"github.com/partite-ai/watigo"
 )
 
 type localMcpQueueProvider struct {
@@ -113,7 +113,9 @@ func newLocalConfigProvider(
 	db *tx.DB,
 	credentialsDBURL string,
 	credentialKeyProvider string,
-	engine *wacogo.Engine,
+	particleEngine *watigo.Engine,
+	particleCacheDir string,
+	particleMemoryLimit uint64,
 	particleToolCallTimeout time.Duration,
 	webhookRuntime *webhook.Runtime,
 	webhookLimiter webhook.Limiter,
@@ -146,7 +148,9 @@ func newLocalConfigProvider(
 	blobs := blob.NewStore(db, configuration.NewBlobQueries(db), blobBackend, 64<<10, transfers, configuration.BlobContentStoreName)
 	transfers.Register(configuration.BlobContentStoreName, blob.NewContentStore(blobs))
 	particleService, err := particle.NewService(ctx, particle.ServiceConfig{
-		Engine:      engine,
+		Engine:      particleEngine,
+		CacheDir:    particleCacheDir,
+		MemoryLimit: particleMemoryLimit,
 		Credentials: credentials,
 		InstalledParticleMountsResolver: confruntime.NewLocalInstalledParticleMountsResolver(
 			configuration.NewInstalledParticleQueries(db),
@@ -464,6 +468,5 @@ func (p *localConfigProvider) Close() {
 		p.oauthExchangeStore.Close()
 	}
 	p.memoryService.Close()
-	p.particleService.Close(context.Background())
 	p.closeCredentials()
 }

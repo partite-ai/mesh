@@ -36,7 +36,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/workspace"
 	"github.com/partite-ai/modelg"
 	prt "github.com/partite-ai/particles/runtime"
-	"github.com/partite-ai/wacogo"
+	"github.com/partite-ai/watigo"
 )
 
 // TestEndToEnd_UploadCreateInvoke exercises the full happy path:
@@ -181,8 +181,11 @@ func newHelloInstall(t *testing.T) *helloInstall {
 	loader := confruntime.NewLocalParticleLoader(installQueries, artifactQueries, blobs, nil)
 	registry := workspace.NewRegistry(dsQueries, kvQueries, nil)
 	mountsResolver := confruntime.NewLocalInstalledParticleMountsResolver(installQueries, mountQueries, registry)
-	engine := wacogo.NewEngine(ctx)
-	t.Cleanup(func() { engine.Close(ctx) })
+	engine, err := watigo.NewEngine()
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	t.Cleanup(func() { engine.Close() })
 
 	svc, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:                          engine,

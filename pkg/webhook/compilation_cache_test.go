@@ -8,13 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tetratelabs/wazero"
-
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
 )
 
-// A runtime given a compilation cache in a directory leaves the code it
-// compiled there, and a runtime started later on the same directory runs
+// A runtime given a compilation cache directory leaves the code it compiled
+// there, and a runtime started later on the same directory runs
 // handlers with it.
 func TestCompiledCodeIsKeptInTheCacheDirectory(t *testing.T) {
 	ctx := context.Background()
@@ -22,11 +20,7 @@ func TestCompiledCodeIsKeptInTheCacheDirectory(t *testing.T) {
 	code := []byte(`export function handle() {}`)
 
 	for run := range 2 {
-		cache, err := wazero.NewCompilationCacheWithDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rt, err := NewRuntime(ctx, RuntimeOptions{CallTimeout: 30 * time.Second, CompilationCache: cache})
+		rt, err := NewRuntime(ctx, RuntimeOptions{CallTimeout: 30 * time.Second, CompilationCacheDir: dir})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,9 +33,6 @@ func TestCompiledCodeIsKeptInTheCacheDirectory(t *testing.T) {
 			t.Fatalf("run %d: status = %d, body %q", run, rec.Code, rec.Body.String())
 		}
 		rt.Close(ctx)
-		if err := cache.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
 
 		files := 0
 		err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {

@@ -180,21 +180,14 @@ func TestAHandlerErrorIsCut(t *testing.T) {
 }
 
 // TestAValueOverTheLiftLimitFailsTheCall checks that a handler can't make the
-// host take a value larger than the lift limit: the call fails, and its
-// instance is closed.
+// host take a value larger than the lift limit: the call fails.
 func TestAValueOverTheLiftLimitFailsTheCall(t *testing.T) {
 	rt := newTestRuntime(t)
-	call := recordedCall(t, rt, `export function handle() { return { status: 400, message: "a".repeat(3 * 1024 * 1024) }; }`, `{}`, startsConversation("unused"))
+	call := recordedCall(t, rt, `export function handle() { return { status: 400, message: "a".repeat(2.5 * 1024 * 1024) }; }`, `{}`, startsConversation("unused"))
 	if call.Outcome != configuration.WebhookHandlerCallFailed || call.Status != http.StatusInternalServerError {
-		t.Errorf("outcome %s, status %d; want failed, 500", call.Outcome, call.Status)
+		t.Errorf("outcome %s, status %d, error %q; want failed, 500", call.Outcome, call.Status, call.Error)
 	}
-	rt.js.mu.Lock()
-	idle := len(rt.js.idle)
-	rt.js.mu.Unlock()
-	if idle != 0 {
-		t.Errorf("%d instances kept after the call failed, want the instance closed", idle)
-	}
-	// The next call gets a working instance.
+	// The next call works.
 	if call := recordedCall(t, rt, `export function handle() {}`, `{}`, startsConversation("conv-1")); call.Outcome != configuration.WebhookHandlerCallAccepted {
 		t.Errorf("next call: outcome %s, error %q; want accepted", call.Outcome, call.Error)
 	}

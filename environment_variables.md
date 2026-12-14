@@ -78,5 +78,3 @@ The Docker image sets the paths of all data to folders in `/var/lib/partite`, an
 | `PARTICLE_TOOL_CALL_TIMEOUT` | How long one particle tool call may run its own code. Time spent waiting in HTTP, key/value and other host calls doesn't count. `0` means no limit. | `3s` |
 | `WEBHOOK_HANDLER_CALL_TIMEOUT` | How long one webhook handler call may take, including loading its script. | `1s` |
 | `WEBHOOK_HANDLER_MEMORY_BUDGET_MB` | How much memory the webhook handlers running at once may use between them, in MB. A request that finds no room waits a moment, and then gets a 503. | `1024` |
-| `WEBHOOK_HANDLER_IDLE_INSTANCES` | How many handler instances are kept warm for reuse. | `4` |
-| `WEBHOOK_HANDLER_IDLE_TIMEOUT` | How long an unused handler instance is kept. | `1m` |

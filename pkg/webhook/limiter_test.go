@@ -3,7 +3,6 @@ package webhook
 import (
 	"context"
 	"errors"
-	"math"
 	"net/http"
 	"sync"
 	"testing"
@@ -124,8 +123,7 @@ func (l *refusingLimiter) Acquire(_ context.Context, bytes int64) (func(), error
 
 // A refused call runs no handler. It is answered 429 when the caller reached
 // its own limit and 503 when there is no room, and both ask the sender to
-// retry. Before any instance was made its size is unknown, so the call asks
-// for all the memory there is.
+// retry. The call asks for the memory limit of one instance.
 func TestARefusedCallIsAnsweredWithoutRunningTheHandler(t *testing.T) {
 	rt := newTestRuntime(t)
 	for _, refusal := range []struct {
@@ -149,23 +147,8 @@ func TestARefusedCallIsAnsweredWithoutRunningTheHandler(t *testing.T) {
 		if input != nil {
 			t.Errorf("%v: the mesh was called", refusal.err)
 		}
-		if len(limiter.asked) != 1 || limiter.asked[0] != math.MaxInt64 {
-			t.Errorf("%v: the call asked for %v, want all the memory there is", refusal.err, limiter.asked)
+		if len(limiter.asked) != 1 || limiter.asked[0] != handlerMemoryBytes {
+			t.Errorf("%v: the call asked for %v, want %d", refusal.err, limiter.asked, handlerMemoryBytes)
 		}
-	}
-}
-
-// A JavaScript call asks for the memory of one instance of the runtime, which
-// is known once an instance was made.
-func TestAJavaScriptCallAsksForTheMemoryOfAnInstance(t *testing.T) {
-	rt := newTestRuntime(t)
-	serve(t, newJavaScriptHandler(rt, `export function handle(request) {}`), `{}`, nil)
-
-	limiter := &refusingLimiter{err: ErrNoCapacity}
-	code := `export function handle(request) {}`
-	rh := rt.NewRequestHandler(&HandlerCode{Type: configuration.WebhookHandlerTypeJavaScript, OpenCode: codeOpener([]byte(code)), CodeSHA256: codeSHA256([]byte(code))}, limiter, nil)
-	serve(t, rh, `{}`, nil)
-	if len(limiter.asked) != 1 || limiter.asked[0] != int64(len(onlyIdleInstance(t, rt.js).memory.buf)) {
-		t.Errorf("the call asked for %v, want the memory of one instance", limiter.asked)
 	}
 }

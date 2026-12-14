@@ -21,6 +21,7 @@ import (
 	"sort"
 
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
+	"github.com/partite-ai/watigo/component"
 )
 
 // requestResource backs the request resource a handler receives. The host
@@ -32,51 +33,69 @@ type requestResource struct {
 	body   []byte
 }
 
-func (r *requestResource) Method(ctx context.Context) (string, error) {
-	return r.method, nil
+// A request method that can't do what the handler asked panics, which
+// traps the handler.
+
+func (r *requestResource) Method(ctx context.Context) string {
+	return r.method
 }
 
-func (r *requestResource) URL(ctx context.Context) (string, error) {
-	return r.url, nil
+func (r *requestResource) Url(ctx context.Context) string {
+	return r.url
 }
 
-func (r *requestResource) Header(ctx context.Context, name string) (types.OptionString, error) {
+func (r *requestResource) Header(ctx context.Context, name string) component.Option[string] {
 	values := r.header.Values(name)
 	if len(values) == 0 {
-		return types.NoneString(), nil
+		return component.None[string]()
 	}
-	return types.SomeString(values[0]), nil
+	return component.Some(values[0])
 }
 
-func (r *requestResource) Headers(ctx context.Context) ([]types.TupleStringString, error) {
+func (r *requestResource) Headers(ctx context.Context) []struct{ F0, F1 string } {
 	names := make([]string, 0, len(r.header))
 	for name := range r.header {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 
-	var headers []types.TupleStringString
+	var headers []struct{ F0, F1 string }
 	for _, name := range names {
 		for _, value := range r.header[name] {
-			headers = append(headers, types.TupleStringString{F0: name, F1: value})
+			headers = append(headers, struct{ F0, F1 string }{name, value})
 		}
 	}
-	return headers, nil
+	return headers
 }
 
-func (r *requestResource) Body(ctx context.Context) ([]uint8, error) {
-	return bytes.Clone(r.body), nil
+func (r *requestResource) Body(ctx context.Context) []uint8 {
+	return bytes.Clone(r.body)
 }
 
-func (r *requestResource) SetBody(ctx context.Context, body []uint8) error {
+func (r *requestResource) SetBody(ctx context.Context, body []uint8) {
 	if len(body) > WebhookHandlerMaxBodySizeBytes {
-		return fmt.Errorf("body is larger than %d bytes", WebhookHandlerMaxBodySizeBytes)
+		panic(fmt.Errorf("body is larger than %d bytes", WebhookHandlerMaxBodySizeBytes))
 	}
 	r.body = bytes.Clone(body)
-	return nil
 }
 
-func (r *requestResource) VerifyHmac(ctx context.Context, algorithm types.HmacAlgorithm, key []uint8, signedData []types.SignedSegment, expected []uint8) (bool, error) {
+func (r *requestResource) VerifyHmac(ctx context.Context, algorithm types.HmacAlgorithm, key []uint8, signedData []types.SignedSegment, expected []uint8) bool {
+	ok, err := r.verifyHmac(ctx, algorithm, key, signedData, expected)
+	if err != nil {
+		panic(err)
+	}
+	return ok
+}
+
+func (r *requestResource) VerifySignature(ctx context.Context, algorithm types.SignatureAlgorithm, publicKey []uint8, signedData []types.SignedSegment, signature []uint8) bool {
+	ok, err := r.verifySignature(ctx, algorithm, publicKey, signedData, signature)
+	if err != nil {
+		panic(err)
+	}
+	return ok
+}
+
+func (r *requestResource) verifyHmac(ctx context.Context, algorithm types.HmacAlgorithm, key []uint8, signedData []types.SignedSegment, expected []uint8) (bool, error) {
 	var newHash func() hash.Hash
 	switch algorithm {
 	case types.HmacAlgorithmSha1:
@@ -100,7 +119,7 @@ func (r *requestResource) VerifyHmac(ctx context.Context, algorithm types.HmacAl
 // crypto/tls takes.
 const maxRSAKeyBits = 8192
 
-func (r *requestResource) VerifySignature(ctx context.Context, algorithm types.SignatureAlgorithm, publicKey []uint8, signedData []types.SignedSegment, signature []uint8) (bool, error) {
+func (r *requestResource) verifySignature(ctx context.Context, algorithm types.SignatureAlgorithm, publicKey []uint8, signedData []types.SignedSegment, signature []uint8) (bool, error) {
 	edKey := ed25519.PublicKey(publicKey)
 	var parsedKey any
 	if algorithm != types.SignatureAlgorithmEd25519 || len(publicKey) != ed25519.PublicKeySize {
@@ -247,18 +266,18 @@ type configResource struct {
 	secrets map[string]string
 }
 
-func (c *configResource) Get(ctx context.Context, key string) (types.OptionString, error) {
+func (c *configResource) Get(ctx context.Context, key string) component.Option[string] {
 	value, ok := c.values[key]
 	if !ok {
-		return types.NoneString(), nil
+		return component.None[string]()
 	}
-	return types.SomeString(value), nil
+	return component.Some(value)
 }
 
-func (c *configResource) Secret(ctx context.Context, name string) (types.OptionString, error) {
+func (c *configResource) Secret(ctx context.Context, name string) component.Option[string] {
 	value, ok := c.secrets[name]
 	if !ok {
-		return types.NoneString(), nil
+		return component.None[string]()
 	}
-	return types.SomeString(value), nil
+	return component.Some(value)
 }

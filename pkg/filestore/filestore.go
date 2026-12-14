@@ -36,7 +36,7 @@ type FS interface {
 // Backend is the pluggable filestore implementation. Open validates the
 // namespace, makes its store if it has none, and returns an fs.FS rooted at
 // it. The fs.File obtained by calling Open(".") on the returned FS is a
-// directory file that satisfies wacogo's OpenAter / MkdirAter / UnlinkAter /
+// directory file that satisfies watigo's OpenAter / MkdirAter / UnlinkAter /
 // RmdirAter / StatAter extension interfaces.
 //
 // RemoveNamespace deletes the namespace's store and every store inside it. A

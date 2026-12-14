@@ -71,8 +71,6 @@ interface types {
 interface handler {
   use types.{request, config};
 
-  // Defined here rather than in types: wacogo cannot instantiate a
-  // component whose export uses a record from an imported interface.
   record rejection {
     status: u16,
     message: string,

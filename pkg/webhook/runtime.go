@@ -1,27 +1,20 @@
 package webhook
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
 	"errors"
 	"fmt"
 	"io"
-	"sync"
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
-	"github.com/klauspost/compress/zstd"
 	"github.com/partite-ai/mesh/pkg/datastore/configuration"
-	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/handler"
-	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/script"
 	"github.com/partite-ai/mesh/pkg/webhook/gen/partite/webhook/types"
-	"github.com/partite-ai/wacogo"
-	"github.com/partite-ai/wacogo/host"
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/experimental"
+	"github.com/partite-ai/watigo"
+	"github.com/partite-ai/watigo/cache"
+	"github.com/partite-ai/watigo/component"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -37,15 +30,16 @@ const (
 	// call is kept for logging. A handler's error is cut to the same size.
 	maxHandlerOutputBytes = 16 * 1024
 
-	// maxLiftBytes is the most memory one call between mesh and the runtime
-	// can make the other side allocate. The most a handler needs is a body,
-	// read or set, so this leaves room to spare; anything larger, such as a
-	// rejection message of megabytes, fails the call instead of costing the
-	// host its size.
+	// maxLiftBytes is the most of strings and lists one call can make mesh
+	// copy out of the runtime. The most a handler needs is a body set, so
+	// this leaves room to spare; anything larger, such as a rejection message
+	// of megabytes, fails the call instead of costing the host its size.
 	maxLiftBytes = 2 * WebhookHandlerMaxBodySizeBytes
 
-	handlerInterfaceName = "partite:webhook/handler@0.1.0"
-	scriptInterfaceName  = "partite:webhook/script@0.1.0"
+	// handlerMemoryBytes is all the memory one handler call's instance may
+	// have: the runtime's own and its heap. A handler that needs more gets
+	// an out of memory error.
+	handlerMemoryBytes = 8 << 20
 )
 
 // HandlerCode is a stored webhook handler and its script.
@@ -65,24 +59,17 @@ type RuntimeOptions struct {
 	// CallTimeout bounds one handler call, including loading the script but
 	// not making the instance it runs in. Zero means no limit.
 	CallTimeout time.Duration
-	// IdleScriptInstances is how many javascript instances are kept for
-	// reuse between requests.
-	IdleScriptInstances int
-	// IdleScriptInstanceTimeout is how long an unused script instance is
-	// kept. Zero keeps idle instances until the runtime closes.
-	IdleScriptInstanceTimeout time.Duration
-	// CompilationCache keeps the code wasm compiles to, so the same module
-	// is not compiled twice. Nil compiles every module afresh. It must outlive
-	// the runtime.
-	CompilationCache wazero.CompilationCache
+	// CompilationCacheDir is the directory compiled code is kept in, so the
+	// runtime is not compiled again in each process. Empty compiles it in
+	// each process.
+	CompilationCacheDir string
 }
 
-// Runtime runs webhook handlers. It owns its wacogo engine, so webhook
-// limits are separate from particle limits. It is safe for concurrent use.
+// Runtime runs webhook handlers. It owns its watigo engine, apart from the
+// particles'. It is safe for concurrent use.
 type Runtime struct {
-	engine       *wacogo.Engine
-	typesFactory *types.Factory
-	callTimeout  time.Duration
+	engine      *watigo.Engine
+	callTimeout time.Duration
 
 	js *scriptRuntime
 	// checking lets one ValidateHandlerCode check run at a time.
@@ -90,79 +77,36 @@ type Runtime struct {
 
 	// scripts are javascript handler scripts, by their digest.
 	scripts *lru.Cache[string, []byte]
-
-	// stopIdleSweep and idleSweepDone stop the goroutine that closes unused
-	// script instances. Both are nil when there is no idle timeout.
-	stopIdleSweep chan struct{}
-	idleSweepDone chan struct{}
 }
 
 // NewRuntime builds a Runtime. Close releases it.
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
-	wasmConfig := wazero.NewRuntimeConfig().
-		WithCoreFeatures(api.CoreFeaturesV2).
-		// Without this a handler stuck in a loop that makes no host calls
-		// would never see its deadline.
-		WithCloseOnContextDone(true).
-		WithDebugInfoEnabled(false)
-	if opts.CompilationCache != nil {
-		wasmConfig = wasmConfig.WithCompilationCache(opts.CompilationCache)
+	var engineOpts []watigo.EngineOption
+	if opts.CompilationCacheDir != "" {
+		engineOpts = append(engineOpts, watigo.WithCache(cache.Dir(opts.CompilationCacheDir)))
 	}
-	engine := wacogo.NewEngine(ctx, wacogo.WithRuntimeConfig(wasmConfig), wacogo.WithMaxLiftBytes(maxLiftBytes))
-
-	typesFactory, err := types.NewFactory(ctx, engine)
+	engine, err := watigo.NewEngine(engineOpts...)
 	if err != nil {
-		engine.Close(ctx)
-		return nil, fmt.Errorf("webhook types factory: %w", err)
+		return nil, fmt.Errorf("webhook engine: %w", err)
 	}
 	scripts, err := lru.New[string, []byte](scriptCacheSize)
 	if err != nil {
-		engine.Close(ctx)
+		engine.Close()
 		return nil, err
 	}
-	rt := &Runtime{
-		engine:       engine,
-		typesFactory: typesFactory,
-		callTimeout:  opts.CallTimeout,
-		checking:     semaphore.NewWeighted(1),
-		scripts:      scripts,
-	}
-	rt.js = &scriptRuntime{
-		runtime:   rt,
-		component: lazyEmbeddedComponent{name: "javascript runtime", compressed: jsRuntimeZstd},
-		maxIdle:   opts.IdleScriptInstances,
-	}
-	if opts.IdleScriptInstanceTimeout > 0 {
-		rt.stopIdleSweep = make(chan struct{})
-		rt.idleSweepDone = make(chan struct{})
-		go rt.sweepIdleInstances(opts.IdleScriptInstanceTimeout)
-	}
-	return rt, nil
+	return &Runtime{
+		engine:      engine,
+		callTimeout: opts.CallTimeout,
+		js:          &scriptRuntime{engine: engine, compressed: jsRuntimeZstd},
+		checking:    semaphore.NewWeighted(1),
+		scripts:     scripts,
+	}, nil
 }
 
-// Close closes the idle script instances and the engine.
+// Close releases the compiled runtime and the engine. No call may be
+// running.
 func (rt *Runtime) Close(ctx context.Context) error {
-	if rt.stopIdleSweep != nil {
-		close(rt.stopIdleSweep)
-		<-rt.idleSweepDone
-	}
-	return errors.Join(rt.js.close(ctx), rt.engine.Close(ctx))
-}
-
-// sweepIdleInstances closes script instances that have been idle for
-// longer than timeout, until Close is called.
-func (rt *Runtime) sweepIdleInstances(timeout time.Duration) {
-	defer close(rt.idleSweepDone)
-	ticker := time.NewTicker(timeout / 2)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-rt.stopIdleSweep:
-			return
-		case now := <-ticker.C:
-			rt.js.closeIdleSince(context.Background(), now.Add(-timeout))
-		}
-	}
+	return errors.Join(rt.js.close(), rt.engine.Close())
 }
 
 // NewRequestHandler returns a RequestHandler that runs code on each request.
@@ -190,19 +134,19 @@ func (rt *Runtime) ValidateHandlerCode(ctx context.Context, handlerType configur
 		return err
 	}
 	defer rt.checking.Release(1)
-	inst, err := rt.js.acquire(ctx)
+	inst, err := rt.js.newInstance(ctx, io.Discard)
 	if err != nil {
 		return err
 	}
+	defer inst.close()
 	ctx, cancel := rt.withCallTimeout(ctx)
 	defer cancel()
-	result, err := inst.script.CheckScript(ctx, string(source))
-	rt.js.release(ctx, inst, err == nil)
+	err = inst.script.CheckScript(ctx, string(source))
+	if checkErr, ok := errors.AsType[component.Error[string]](err); ok {
+		return errors.New(truncateText(checkErr.Value, maxHandlerOutputBytes))
+	}
 	if err != nil {
 		return fmt.Errorf("check webhook handler script: %w", err)
-	}
-	if checkErr, ok := result.(script.Result_StringErr); ok {
-		return errors.New(truncateText(checkErr.Value, maxHandlerOutputBytes))
 	}
 	return nil
 }
@@ -212,51 +156,6 @@ func (rt *Runtime) withCallTimeout(ctx context.Context) (context.Context, contex
 		return context.WithCancel(ctx)
 	}
 	return context.WithTimeout(ctx, rt.callTimeout)
-}
-
-// handlerInstance is one instantiated component plus everything that must
-// be closed with it.
-type handlerInstance struct {
-	typesInst *host.ComponentInstance
-	inst      *wacogo.ComponentInstance
-	handler   handler.Handler
-}
-
-func (hi *handlerInstance) close(ctx context.Context) error {
-	var errs []error
-	if hi.inst != nil {
-		errs = append(errs, hi.inst.Close(ctx))
-	}
-	if hi.typesInst != nil {
-		errs = append(errs, hi.typesInst.Close(ctx))
-	}
-	return errors.Join(errs...)
-}
-
-// newInstance instantiates comp with a fresh types instance, its only
-// import. output receives the guest's log. allocator allocates the
-// component's memories.
-func (rt *Runtime) newInstance(ctx context.Context, comp *wacogo.Component, output io.Writer, allocator experimental.MemoryAllocator) (*handlerInstance, error) {
-	hi := &handlerInstance{}
-	var err error
-	hi.typesInst, err = rt.typesFactory.NewInstance(ctx, typesHost{output: output}, nil)
-	if err != nil {
-		return nil, fmt.Errorf("webhook types instance: %w", err)
-	}
-
-	hi.inst, err = comp.Instantiate(experimental.WithMemoryAllocator(ctx, allocator), wacogo.WithInstanceImport(types.InterfaceName, hi.typesInst.Core()))
-	if err != nil {
-		_ = hi.close(ctx)
-		return nil, fmt.Errorf("instantiate webhook handler: %w", err)
-	}
-
-	handlerExport := hi.inst.ExportedInstance(handlerInterfaceName)
-	if handlerExport == nil {
-		_ = hi.close(ctx)
-		return nil, fmt.Errorf("webhook handler does not export %s", handlerInterfaceName)
-	}
-	hi.handler = handler.WrapInstance(hi.typesInst, handlerExport)
-	return hi, nil
 }
 
 // script returns the script of a javascript handler.
@@ -281,53 +180,30 @@ func (rt *Runtime) script(ctx context.Context, code *HandlerCode) ([]byte, error
 // the limit crypto.getRandomValues has.
 const maxRandomBytes = 65536
 
-// typesHost implements the types interface's functions. The request and
-// config resources are implemented by requestResource and configResource.
+// typesHosts holds each store's typesHost.
+var typesHosts = watigo.NewLocal[typesHost](nil)
+
+// typesHost implements the types interface's functions for one instance.
+// The request and config resources are implemented by requestResource and
+// configResource.
 type typesHost struct {
 	// output is the handler's output log.
 	output io.Writer
 }
 
-func (th typesHost) Log(ctx context.Context, destination types.LogStream, message string) error {
-	_, err := io.WriteString(th.output, message)
-	return err
+func (th *typesHost) Log(ctx context.Context, destination types.LogStream, message string) {
+	io.WriteString(th.output, message)
 }
 
-func (th typesHost) UnixTimeMicros(ctx context.Context) (uint64, error) {
-	return uint64(time.Now().UnixMicro()), nil
+func (th *typesHost) UnixTimeMicros(ctx context.Context) uint64 {
+	return uint64(time.Now().UnixMicro())
 }
 
-func (th typesHost) RandomBytes(ctx context.Context, length uint32) ([]uint8, error) {
+func (th *typesHost) RandomBytes(ctx context.Context, length uint32) []uint8 {
 	if length > maxRandomBytes {
-		return nil, fmt.Errorf("random-bytes asked for %d bytes, more than %d", length, maxRandomBytes)
+		panic(fmt.Errorf("random-bytes asked for %d bytes, more than %d", length, maxRandomBytes))
 	}
 	bytes := make([]uint8, length)
 	rand.Read(bytes)
-	return bytes, nil
-}
-
-// lazyEmbeddedComponent loads a zstd compressed embedded component the
-// first time it is needed.
-type lazyEmbeddedComponent struct {
-	name       string
-	compressed []byte
-	once       sync.Once
-	comp       *wacogo.Component
-	err        error
-}
-
-func (lc *lazyEmbeddedComponent) get(ctx context.Context, engine *wacogo.Engine) (*wacogo.Component, error) {
-	lc.once.Do(func() {
-		decoder, err := zstd.NewReader(bytes.NewReader(lc.compressed))
-		if err != nil {
-			lc.err = fmt.Errorf("decompress %s: %w", lc.name, err)
-			return
-		}
-		defer decoder.Close()
-		lc.comp, lc.err = engine.LoadComponent(ctx, decoder)
-		if lc.err != nil {
-			lc.err = fmt.Errorf("load %s: %w", lc.name, lc.err)
-		}
-	})
-	return lc.comp, lc.err
+	return bytes
 }

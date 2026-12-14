@@ -27,8 +27,8 @@ with the same fields instead.
 
 Saving a handler checks its syntax and that the modules it imports exist. It
 runs none of the script, so a missing `handle` or an error in the script's
-top level shows only when a request runs it. Checks run one at a time on one
-instance, since each takes milliseconds.
+top level shows only when a request runs it. Checks run one at a time,
+since each takes milliseconds.
 
 ## Limits
 
@@ -36,8 +36,7 @@ instance, since each takes milliseconds.
 - Time: `WEBHOOK_HANDLER_CALL_TIMEOUT` (default 1s) per request, including
   loading the script. Making an instance, which on the first request
   compiles the runtime, is not counted.
-- Memory: an 8 MB heap, built into the runtime. That is enough to parse a
-  1 MB JSON body.
+- Memory: 8 MB, of which the runtime itself uses about 2 MB.
 - Code: 100 KB, since the script shares the heap with the request.
 - Signed data: an `ed25519` check takes the data whole, so it takes at most
   2 MB, counting the body each time it is named; more fails the request. The
@@ -48,18 +47,14 @@ instance, since each takes milliseconds.
   More fails the request, so a handler can't make mesh hold more than that.
 - Rejection message: the first 1 KB is sent, logged and recorded. A
   handler's error is cut to 16 KB, like its output.
-- Stack: 256 KB. A script that recurses deeper, or a `JSON.parse` of a body
-  nested too deeply, gets a `RangeError` it can catch.
+- Stack: 128 KB. A script that recurses deeper gets a `RangeError` it can
+  catch. QuickJS measures only its own stack, not the host's wasm stack,
+  and `JSON.parse` uses much more of the host's. A body nested thousands of
+  levels deep runs out of the host's stack first and fails the request.
 
-Handlers run on a pool of instances shared by all handlers.
-After each request the instance's memory is copied back from its starting
-state, so a request sees nothing left by an earlier one, including globals.
-That only works because memory is the runtime's only state: it imports
-nothing but the `types` interface, which gives it its log, clock and random
-bytes and keeps nothing between calls. An instance that traps or runs out of
-time is closed instead. Instances are created on first use, and an instance unused for
-`WEBHOOK_HANDLER_IDLE_TIMEOUT` (default 1m) is closed, so a server with no
-webhook handler traffic holds none.
+Each request runs in a new instance of the runtime, in a store of its own,
+so a request sees nothing left by an earlier one, including globals. The
+runtime is compiled once, so making an instance takes microseconds.
 
 A handler has config and secrets, both maps of name to string. Config is
 for settings, such as which events to accept, and is read back through the
@@ -130,16 +125,14 @@ wasm32-unknown-unknown the check works once a limit is set, and rquickjs
 supplies the C library. Two things make that fit:
 
 - `src/libc_alloc.rs` makes Rust allocate with the C library's `malloc`, the
-  one QuickJS uses. Otherwise Rust brings its own allocator, and the heap
-  headroom would belong to only one of the two.
+  one QuickJS uses. Otherwise Rust brings its own allocator, and the two
+  would split the memory a handler may have.
 - rquickjs expects the host to provide its clock as the import
   `env.__rquickjs_host_now_us`. `src/lib.rs` defines that function and reads
   the `types` interface's clock, so the component imports only `types`.
 
-The runtime is snapshotted at build time with QuickJS already started and
-8 MB of free heap, so an instance does not pay for startup. Memory may not
-grow after an instance starts: the pool resets instances by copying memory
-back, which only works while memory keeps its starting size.
+The runtime is snapshotted at build time with QuickJS already started, so an
+instance does not pay for startup.
 
 Rebuild it with `make` in `runtimes/js` after changing the WIT or the
 runtime. It needs rustup with the wasm32-unknown-unknown target first in

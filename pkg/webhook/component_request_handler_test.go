@@ -56,10 +56,7 @@ function hexToBytes(hex) {
 func newTestRuntime(t *testing.T) *Runtime {
 	t.Helper()
 	ctx := context.Background()
-	rt, err := NewRuntime(ctx, RuntimeOptions{
-		CallTimeout:         30 * time.Second,
-		IdleScriptInstances: 2,
-	})
+	rt, err := NewRuntime(ctx, RuntimeOptions{CallTimeout: 30 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

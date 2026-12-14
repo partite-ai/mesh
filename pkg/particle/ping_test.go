@@ -18,7 +18,7 @@ import (
 	"github.com/partite-ai/mesh/pkg/particle"
 	"github.com/partite-ai/mesh/pkg/transfer"
 	"github.com/partite-ai/mesh/pkg/workspace"
-	"github.com/partite-ai/wacogo"
+	"github.com/partite-ai/watigo"
 )
 
 // withRequiredMount rewrites a particle artifact so its manifest declares a
@@ -88,8 +88,11 @@ func TestPingAParticleThatRequiresAMount(t *testing.T) {
 	}
 	defer blobBackend.Close()
 	blobs := blob.NewStore(txDB, configuration.NewBlobQueries(txDB), blobBackend, 64<<10, transfer.NewService(transfer.NewMemGrantStore()), configuration.BlobContentStoreName)
-	engine := wacogo.NewEngine(ctx)
-	defer engine.Close(ctx)
+	engine, err := watigo.NewEngine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
 	svc, err := particle.NewService(ctx, particle.ServiceConfig{
 		Engine:                          engine,
 		Credentials:                     credential.NewStoreService(credential.NewMemoryStore(), nil),

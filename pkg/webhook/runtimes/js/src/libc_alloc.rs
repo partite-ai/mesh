@@ -1,7 +1,7 @@
 // Rust allocates from the C library's malloc, the one QuickJS uses, so the
 // runtime has one heap. Built for wasm32-unknown-unknown, Rust's std would
-// otherwise bring its own allocator, and the heap headroom the snapshot
-// reserves would belong to only one of the two.
+// otherwise bring its own allocator, and the two would split the memory a
+// handler may have.
 
 use std::alloc::{GlobalAlloc, Layout};
 

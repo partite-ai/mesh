@@ -11,7 +11,7 @@ import (
 )
 
 // As returns f as a T, or the first file f wraps that is one, following
-// Unwrap() fs.File as wacogo does. A wrapper's own methods come first, so a
+// Unwrap() fs.File as watigo does. A wrapper's own methods come first, so a
 // file store that wraps another's files keeps the methods it adds and passes
 // on the rest.
 func As[T any](f fs.File) (T, bool) {

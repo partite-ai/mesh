@@ -7,7 +7,7 @@ import (
 )
 
 // storeFile wraps an *os.File for a regular file. It forwards the
-// methods wacogo's optional-capability type assertions reach for.
+// methods watigo's optional-capability type assertions reach for.
 // It deliberately does not embed *os.File so the underlying Fd() is
 // not exposed — that would let WASI link/rename across mounts.
 type storeFile struct {
