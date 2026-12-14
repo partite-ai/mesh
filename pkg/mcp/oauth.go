@@ -188,6 +188,7 @@ func (c *OAuthClient) InitiateOAuth2Authorization(ctx context.Context, targetURL
 	if c.options.ClientIDMetadataURL != "" && exchange.ClientID == c.options.ClientIDMetadataURL {
 		options = append(options, oauth2.SetAuthURLParam("prompt", "consent"))
 	}
+	options = append(options, oauth.RefreshTokenOptions(urls.AuthorizationEndpoint)...)
 
 	authURL := oauthConfig.AuthCodeURL(exchangeID, options...)
 	return authURL, exchangeID, nil

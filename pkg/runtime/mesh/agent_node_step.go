@@ -150,9 +150,19 @@ func (s *agentStep) Perform(ctx context.Context) error {
 	return s.err
 }
 
-func (s *agentStep) perform(ctx context.Context) error {
+func (s *agentStep) perform(ctx context.Context) (err error) {
 	n := s.node
 	log.Debug(ctx, "calling agent", "id", n.id)
+
+	// A failure before the model is called, such as an MCP server that can't
+	// list its tools, is traced as the agent's answer, so the agent's part of
+	// the trace says why it stopped.
+	modelCalled := false
+	defer func() {
+		if err != nil && !modelCalled {
+			trace.AgentError(ctx, nil, err)
+		}
+	}()
 
 	// The outputs of the actions are always kept, so a call that fails before
 	// it reaches the model does not lose them.
@@ -230,6 +240,7 @@ func (s *agentStep) perform(ctx context.Context) error {
 	trace.AddUserMessage(ctx, trace.UserMessage{Parts: s.prompt.parts, Tools: s.prompt.tools})
 	m := s.model
 	agentCtx := trace.AgentStart(ctx)
+	modelCalled = true
 	response, err := m.HandleRequest(agentCtx, model.NewRequest(s.prompt.parts...))
 	if err != nil {
 		trace.AgentError(agentCtx, response, err)

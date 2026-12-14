@@ -83,7 +83,8 @@ func (s *OAuthExchangeStarter) BeginAuthCodeExchange(ctx context.Context, cfg Au
 		RedirectURL: cfg.RedirectURL,
 		Scopes:      cfg.Scopes,
 	}
-	authorizeURL = oauthCfg.AuthCodeURL(exchangeID, oauth2.S256ChallengeOption(pkceCode))
+	options := append([]oauth2.AuthCodeOption{oauth2.S256ChallengeOption(pkceCode)}, oauth.RefreshTokenOptions(cfg.AuthorizationURL)...)
+	authorizeURL = oauthCfg.AuthCodeURL(exchangeID, options...)
 	return authorizeURL, exchangeID, nil
 }
 
