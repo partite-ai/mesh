@@ -5,9 +5,26 @@ import (
 	"errors"
 	"fmt"
 
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/partite-ai/jsonschema-go/jsonschema"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
+)
+
+const (
+	// rawSchemaCacheSize bounds how many compiled JSON schemas stay in memory.
+	// Agent steps and checkpoint restores repeatedly compile the same MCP tool
+	// input schemas, and rawJSONSchemaMessageType is immutable once resolved.
+	rawSchemaCacheSize = 4096
+	// maxCachedSchemaBytes avoids retaining unusually large schemas in the
+	// process-wide cache.
+	maxCachedSchemaBytes = 1 << 20
+)
+
+var (
+	rawSchemaCache, _ = lru.New[string, *rawJSONSchemaMessageType](rawSchemaCacheSize)
+	rawSchemaGroup    singleflight.Group
 )
 
 // MessageTypeFromRawJSONSchema returns a message type for a JSON schema kept as
@@ -18,6 +35,31 @@ import (
 // EncodeJSONSchema hands out the schema's top-level keywords with their values
 // as written, so every nested key, such as each property, keeps its place.
 func MessageTypeFromRawJSONSchema(schema json.RawMessage) (MessageType, error) {
+	if len(schema) <= maxCachedSchemaBytes {
+		key := string(schema)
+		if cached, ok := rawSchemaCache.Get(key); ok {
+			return cached, nil
+		}
+		res, err, _ := rawSchemaGroup.Do(key, func() (any, error) {
+			if cached, ok := rawSchemaCache.Get(key); ok {
+				return cached, nil
+			}
+			compiled, err := compileRawJSONSchema(schema)
+			if err != nil {
+				return nil, err
+			}
+			rawSchemaCache.Add(key, compiled)
+			return compiled, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return res.(*rawJSONSchemaMessageType), nil
+	}
+	return compileRawJSONSchema(schema)
+}
+
+func compileRawJSONSchema(schema json.RawMessage) (*rawJSONSchemaMessageType, error) {
 	var keywords map[string]json.RawMessage
 	if err := json.Unmarshal(schema, &keywords); err != nil {
 		return nil, fmt.Errorf("the schema is not a JSON object: %w", err)

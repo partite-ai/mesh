@@ -43,9 +43,16 @@ func GetGroundingInstructions(messageTypes []serializable.Type) (string, bool) {
 }
 
 func ValidateCitations(ctx context.Context, convo conversation.Conversation, history []model.MessagePart, toolInput serializable.Value, messageType serializable.Type) (serializable.Value, error) {
+	if !isGroundingEnabled(messageType) {
+		return toolInput, nil
+	}
+
 	citations, transformedInput, err := extractCitations(toolInput, messageType)
 	if err != nil {
 		return toolInput, err
+	}
+	if len(citations) == 0 {
+		return transformedInput, nil
 	}
 
 	var se sourceExtractor

@@ -3,6 +3,7 @@ package messagetype
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/partite-ai/mesh/pkg/serializable"
@@ -112,4 +113,38 @@ func TestAValueThatTakesTooLongToCheckIsRefused(t *testing.T) {
 	if err := mt.Validate(value); err == nil || !strings.Contains(err.Error(), "could not be checked") {
 		t.Errorf("got %v, want the value refused as too long to check", err)
 	}
+}
+
+func TestRawSchemaCacheIsConcurrencySafeAndIsolated(t *testing.T) {
+	raw := json.RawMessage(`{"type":"object","properties":{"zeta":{"type":"string"},"alpha":{"type":"integer"}},"required":["zeta"]}`)
+	const workers = 16
+	const iters = 50
+
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			for range iters {
+				mt, err := MessageTypeFromRawJSONSchema(raw)
+				if err != nil {
+					t.Errorf("MessageTypeFromRawJSONSchema: %v", err)
+					return
+				}
+				m := mt.EncodeJSONSchema()
+				m["extra"] = w
+				if _, ok := mt.EncodeJSONSchema()["extra"]; ok {
+					t.Error("EncodeJSONSchema leaked mutation to subsequent caller")
+					return
+				}
+				if err := mt.Validate(serializable.NewMap(serializable.ObjectProperty{Key: "zeta", Value: serializable.VString("ok")})); err != nil {
+					t.Errorf("valid input refused: %v", err)
+					return
+				}
+				if err := mt.Validate(serializable.NewMap(serializable.ObjectProperty{Key: "zeta", Value: serializable.VInt(1)})); err == nil {
+					t.Error("invalid input accepted")
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
