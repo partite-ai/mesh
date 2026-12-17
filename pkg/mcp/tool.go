@@ -5,7 +5,21 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+
+	lru "github.com/hashicorp/golang-lru/v2"
 )
+
+const (
+	toolHashCacheSize     = 4096
+	maxCachedToolSchemaSz = 256 << 10
+)
+
+type toolHashKey struct {
+	name   string
+	schema string
+}
+
+var toolHashCache, _ = lru.New[toolHashKey, string](toolHashCacheSize)
 
 type ToolDefinition struct {
 	Name string
@@ -60,6 +74,15 @@ type ToolAnnotation struct {
 // arrive in: from a relay that sends them as the server wrote them, and from an
 // older one that sent them sorted.
 func (t *ToolDefinition) Hash() string {
+	cacheable := len(t.InputSchema) <= maxCachedToolSchemaSz
+	var key toolHashKey
+	if cacheable {
+		key = toolHashKey{name: t.Name, schema: string(t.InputSchema)}
+		if h, ok := toolHashCache.Get(key); ok {
+			return h
+		}
+	}
+
 	var schema any
 	if len(t.InputSchema) > 0 {
 		if err := json.Unmarshal(t.InputSchema, &schema); err != nil {
@@ -79,7 +102,11 @@ func (t *ToolDefinition) Hash() string {
 		return ""
 	}
 	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:16])
+	h := hex.EncodeToString(sum[:16])
+	if cacheable {
+		toolHashCache.Add(key, h)
+	}
+	return h
 }
 
 // ToolHashes is the set of hashes a declaration offers, for matching a queued

@@ -141,39 +141,63 @@ func refusedHandle(resources []resource.Handle, parameter, handle string, mediaT
 type notedMessageType struct {
 	messagetype.MessageType
 	parameters map[string][]string
+	notedProps serializable.Value
+	hasNoted   bool
 }
 
-func (n notedMessageType) EncodeJSONSchema() map[string]any {
-	encoded := n.MessageType.EncodeJSONSchema()
+func newNotedMessageType(base messagetype.MessageType, parameters map[string][]string) notedMessageType {
+	notedProps, hasNoted := buildNotedProperties(base, parameters)
+	return notedMessageType{
+		MessageType: base,
+		parameters:  parameters,
+		notedProps:  notedProps,
+		hasNoted:    hasNoted,
+	}
+}
+
+func buildNotedProperties(base messagetype.MessageType, parameters map[string][]string) (serializable.Value, bool) {
+	encoded := base.EncodeJSONSchema()
 	raw, ok := encoded["properties"]
 	if !ok {
-		return encoded
+		return nil, false
 	}
 	propertiesJSON, err := json.Marshal(raw)
 	if err != nil {
-		return encoded
+		return nil, false
 	}
 	properties, err := serializable.ReadRawJSON(strings.NewReader(string(propertiesJSON)))
 	if err != nil {
-		return encoded
+		return nil, false
 	}
 	propertiesMap, ok := properties.(serializable.VMap)
 	if !ok {
-		return encoded
+		return nil, false
 	}
 
 	noted := make([]serializable.ObjectProperty, 0)
 	for name, property := range propertiesMap.Items() {
-		if mediaTypes, ok := n.parameters[name]; ok {
+		if mediaTypes, ok := parameters[name]; ok {
 			property = withNote(property, resourceParameterNote(mediaTypes))
 		}
 		noted = append(noted, serializable.ObjectProperty{Key: name, Value: property})
+	}
+	return serializable.NewMap(noted...), true
+}
+
+func (n notedMessageType) EncodeJSONSchema() map[string]any {
+	encoded := n.MessageType.EncodeJSONSchema()
+	notedProps, hasNoted := n.notedProps, n.hasNoted
+	if !hasNoted {
+		notedProps, hasNoted = buildNotedProperties(n.MessageType, n.parameters)
+		if !hasNoted {
+			return encoded
+		}
 	}
 	out := make(map[string]any, len(encoded))
 	for key, value := range encoded {
 		out[key] = value
 	}
-	out["properties"] = serializable.JsonMarshaller{Value: serializable.NewMap(noted...)}
+	out["properties"] = serializable.JsonMarshaller{Value: notedProps}
 	return out
 }
 

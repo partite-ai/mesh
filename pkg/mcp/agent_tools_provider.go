@@ -2,11 +2,12 @@ package mcp
 
 import (
 	"context"
-
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/partite-ai/mesh/pkg/boundary"
 
@@ -125,19 +126,51 @@ func (c *agentToolsContext) ContextParts(context.Context, serializable.Value) ([
 	return nil, nil
 }
 
+var defaultObjectSchema = json.RawMessage(`{"type":"object"}`)
+
 func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltool.Definition, error) {
-	tools := make([]*externaltool.Definition, 0)
-	for i, connection := range c.provider.connections {
-		toolDefs, err := c.prepared[i].fetch(ctx)
+	n := len(c.provider.connections)
+	if n == 0 {
+		return []*externaltool.Definition{}, nil
+	}
+
+	fetched := make([][]*ToolDefinition, n)
+	if n == 1 {
+		defs, err := c.prepared[0].fetch(ctx)
 		if err != nil {
 			return nil, err
 		}
+		fetched[0] = defs
+	} else {
+		g, gctx := errgroup.WithContext(ctx)
+		for i := range n {
+			g.Go(func() error {
+				defs, err := c.prepared[i].fetch(gctx)
+				if err != nil {
+					return err
+				}
+				fetched[i] = defs
+				return nil
+			})
+		}
+		if err := g.Wait(); err != nil {
+			return nil, err
+		}
+	}
 
-		toolDefs = connection.SelectTools(toolDefs)
+	totalTools := 0
+	for i, connection := range c.provider.connections {
+		fetched[i] = connection.SelectTools(fetched[i])
+		totalTools += len(fetched[i])
+	}
 
-		for _, toolDef := range toolDefs {
+	tools := make([]*externaltool.Definition, 0, totalTools)
+	for i, connection := range c.provider.connections {
+		connID := connection.ConnectionID()
+		connName := c.provider.connectionNames[connID]
+		for _, toolDef := range fetched[i] {
 			if !canTakeResources(toolDef.ResourceParameters, c.heldMediaTypes) ||
-				!c.allowed(boundary.MCPTool(connection.ConnectionID(), c.provider.connectionNames[connection.ConnectionID()], toolDef.Name)) {
+				!c.allowed(boundary.MCPTool(connID, connName, toolDef.Name)) {
 				continue
 			}
 			// A definition is built with an input schema, so this guards only a
@@ -145,19 +178,23 @@ func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltoo
 			// shared, so it is not changed here.
 			schema := toolDef.InputSchema
 			if len(schema) == 0 {
-				schema = json.RawMessage(`{"type":"object"}`)
+				schema = defaultObjectSchema
 			}
-			var inputSchema messagetype.MessageType
 			inputSchema, err := messagetype.MessageTypeFromRawJSONSchema(schema)
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse input schema for tool %s: %w", toolDef.Name, err)
 			}
 			// The agent passes a resource by its handle, which the call
 			// replaces with the resource's URI.
-			query := url.Values{"h": {toolDef.Hash()}}
+			hash := toolDef.Hash()
+			var rawQuery string
 			if len(toolDef.ResourceParameters) > 0 {
-				inputSchema = notedMessageType{MessageType: inputSchema, parameters: toolDef.ResourceParameters}
+				inputSchema = newNotedMessageType(inputSchema, toolDef.ResourceParameters)
+				query := url.Values{"h": {hash}}
 				addResourceParameters(query, toolDef.ResourceParameters)
+				rawQuery = query.Encode()
+			} else {
+				rawQuery = "h=" + hash
 			}
 			tools = append(tools, &externaltool.Definition{
 				// The hash of the definition the model is about to be shown rides
@@ -167,10 +204,10 @@ func (c *agentToolsContext) ToolDefinitions(ctx context.Context) ([]*externaltoo
 				// offering that same definition and nobody else.
 				URL: &url.URL{
 					Scheme:   "mcp",
-					Host:     connection.ConnectionID(),
+					Host:     connID,
 					Path:     "/" + toolDef.Name,
 					RawPath:  "/" + url.PathEscape(toolDef.Name),
-					RawQuery: query.Encode(),
+					RawQuery: rawQuery,
 				},
 				Name:        toolDef.Name,
 				Description: toolDef.Description,

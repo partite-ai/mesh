@@ -25,10 +25,21 @@ type toolCache struct {
 	// generation is bumped whenever the server reports the tool list changed,
 	// so a fetch that was already in flight does not cache a stale list.
 	generation uint64
+	inFlight   *toolFetch
+}
+
+type toolFetch struct {
+	generation uint64
+	waiters    int
+	cancel     context.CancelFunc
+	done       chan struct{}
+	tools      []*ToolDefinition
+	err        error
 }
 
 // getToolsVia returns the cached tool list, calling fetch when it is absent or
-// stale.
+// stale. Concurrent callers for the same generation share a single in-flight
+// fetch while respecting each caller's context cancellation.
 func (s *toolCache) getToolsVia(ctx context.Context, fetch func(context.Context) ([]*ToolDefinition, error)) ([]*ToolDefinition, error) {
 	s.mu.Lock()
 	if s.tools != nil && time.Since(s.fetchedAt) < toolCacheTTL {
@@ -36,23 +47,70 @@ func (s *toolCache) getToolsVia(ctx context.Context, fetch func(context.Context)
 		s.mu.Unlock()
 		return tools, nil
 	}
-	generation := s.generation
-	s.mu.Unlock()
-
-	// fetch runs without the lock held: a server can report the tool list
-	// changed while tools/list is in flight, and that path needs the lock.
-	tools, err := fetch(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.generation == generation {
-		s.tools = tools
-		s.fetchedAt = time.Now()
+	var flight *toolFetch
+	var leader bool
+	var fetchCtx context.Context
+	if s.inFlight != nil && s.inFlight.generation == s.generation {
+		flight = s.inFlight
+		flight.waiters++
+	} else {
+		var cancel context.CancelFunc
+		fetchCtx, cancel = context.WithCancel(context.Background())
+		flight = &toolFetch{
+			generation: s.generation,
+			waiters:    1,
+			cancel:     cancel,
+			done:       make(chan struct{}),
+		}
+		s.inFlight = flight
+		leader = true
 	}
-	return tools, nil
+	s.mu.Unlock()
+
+	if leader {
+		// fetch runs without the lock held: a server can report the tool list
+		// changed while tools/list is in flight, and that path needs the lock.
+		go func() {
+			defer flight.cancel()
+			tools, err := fetch(fetchCtx)
+
+			s.mu.Lock()
+			if s.inFlight == flight {
+				s.inFlight = nil
+			}
+			if err == nil && s.generation == flight.generation {
+				s.tools = tools
+				s.fetchedAt = time.Now()
+			}
+			s.mu.Unlock()
+
+			flight.tools = tools
+			flight.err = err
+			close(flight.done)
+		}()
+	}
+
+	select {
+	case <-flight.done:
+		return flight.tools, flight.err
+	case <-ctx.Done():
+		s.mu.Lock()
+		flight.waiters--
+		last := flight.waiters == 0
+		if last && s.inFlight == flight {
+			s.inFlight = nil
+		}
+		s.mu.Unlock()
+		if last {
+			flight.cancel()
+		}
+		return nil, ctx.Err()
+	}
 }
 
 func (s *toolCache) setTools(tools []*ToolDefinition) {
@@ -68,4 +126,5 @@ func (s *toolCache) resetTools() {
 	s.tools = nil
 	s.fetchedAt = time.Time{}
 	s.generation++
+	s.inFlight = nil
 }
